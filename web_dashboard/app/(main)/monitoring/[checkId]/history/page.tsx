@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MonitoringLogFlushSheet } from "@/components/monitoring/monitoring-log-flush-sheet";
 import { cn } from "@/lib/utils";
 import {
   domainDaysTone,
@@ -62,6 +63,7 @@ export default function MonitoringCheckHistoryPage() {
   const [changesOnly, setChangesOnly] = useState(true);
   const [page, setPage] = useState(1);
   const [activeTab, setActiveTab] = useState("summary");
+  const [flushOpen, setFlushOpen] = useState(false);
 
   const logParams = useMemo(() => {
     const p: Record<string, string> = {
@@ -262,6 +264,14 @@ export default function MonitoringCheckHistoryPage() {
             Run history, filters, and time-in-state for this check (from monitoring logs).
           </p>
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!checkQuery.data}
+          onClick={() => setFlushOpen(true)}
+        >
+          Clear history
+        </Button>
       </div>
 
       {isDomainCheck && domainSnapshot ? (
@@ -621,6 +631,13 @@ export default function MonitoringCheckHistoryPage() {
             </Card>
         </TabsContent>
       </Tabs>
+
+      <MonitoringLogFlushSheet
+        check={checkQuery.data ?? null}
+        open={flushOpen}
+        defaultScope="check"
+        onOpenChange={setFlushOpen}
+      />
     </div>
   );
 }

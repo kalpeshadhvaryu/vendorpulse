@@ -36,13 +36,22 @@ class AiAssistController extends BaseApiController
 
     public function threads(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'trashed' => ['sometimes', 'boolean'],
+        ]);
+
         $user = $request->user();
         $organizationId = $this->organizationIdOrNull();
+        $trashed = (bool) ($validated['trashed'] ?? false);
 
         $query = AiChatThread::query()
             ->where('user_id', $user->id)
-            ->orderByRaw('pinned_at IS NULL ASC')
-            ->orderByDesc('pinned_at')
+            ->when($trashed, fn ($q) => $q->onlyTrashed())
+            ->when(! $trashed, function ($q): void {
+                $q->orderByRaw('pinned_at IS NULL ASC')
+                    ->orderByDesc('pinned_at');
+            })
+            ->when($trashed, fn ($q) => $q->orderByDesc('deleted_at'))
             ->orderByDesc('last_message_at')
             ->orderByDesc('updated_at');
 
@@ -54,9 +63,17 @@ class AiAssistController extends BaseApiController
             });
         }
 
-        $threads = $query->limit(80)->get()->map(fn (AiChatThread $thread) => $this->serializeThread($thread));
+        $limit = $trashed ? AiChatThread::TRASH_LIST_LIMIT : AiChatThread::LIST_LIMIT;
+        $threads = $query->limit($limit)->get()->map(fn (AiChatThread $thread) => $this->serializeThread($thread));
 
-        return ApiResponse::success(['threads' => $threads]);
+        return ApiResponse::success([
+            'threads' => $threads,
+            'meta' => [
+                'trashed' => $trashed,
+                'list_limit' => $limit,
+                'trash_retention_days' => AiChatThread::TRASH_RETENTION_DAYS,
+            ],
+        ]);
     }
 
     public function showThread(Request $request, string $thread): JsonResponse
@@ -117,7 +134,32 @@ class AiAssistController extends BaseApiController
         $model = $this->findOwnedThread($request, $thread);
         $model->delete();
 
-        return ApiResponse::success(null, 'Chat deleted.');
+        return ApiResponse::success([
+            'trash_retention_days' => AiChatThread::TRASH_RETENTION_DAYS,
+            'permanently_deletes_at' => optional($model->fresh()?->permanentlyDeletesAt())?->toIso8601String(),
+        ], 'Chat moved to trash. It will be permanently deleted after '.AiChatThread::TRASH_RETENTION_DAYS.' days.');
+    }
+
+    public function restoreThread(Request $request, string $thread): JsonResponse
+    {
+        $model = $this->findOwnedThread($request, $thread, withTrashed: true);
+        if (! $model->trashed()) {
+            return ApiResponse::error('Chat is not in trash.', Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $model->restore();
+
+        return ApiResponse::success([
+            'thread' => $this->serializeThread($model->fresh()),
+        ], 'Chat restored.');
+    }
+
+    public function forceDestroyThread(Request $request, string $thread): JsonResponse
+    {
+        $model = $this->findOwnedThread($request, $thread, withTrashed: true);
+        $model->forceDelete();
+
+        return ApiResponse::success(null, 'Chat permanently deleted.');
     }
 
     public function chat(Request $request): JsonResponse
@@ -231,12 +273,17 @@ class AiAssistController extends BaseApiController
         return ApiResponse::success($result, 'AI suggestion ready.');
     }
 
-    private function findOwnedThread(Request $request, string $threadId): AiChatThread
+    private function findOwnedThread(Request $request, string $threadId, bool $withTrashed = false): AiChatThread
     {
-        $thread = AiChatThread::query()
+        $query = AiChatThread::query()
             ->where('id', $threadId)
-            ->where('user_id', $request->user()->id)
-            ->first();
+            ->where('user_id', $request->user()->id);
+
+        if ($withTrashed) {
+            $query->withTrashed();
+        }
+
+        $thread = $query->first();
 
         if (! $thread) {
             abort(Response::HTTP_NOT_FOUND, 'Chat not found.');
@@ -259,6 +306,10 @@ class AiAssistController extends BaseApiController
             'last_message_at' => optional($thread->last_message_at)?->toIso8601String(),
             'updated_at' => optional($thread->updated_at)?->toIso8601String(),
             'created_at' => optional($thread->created_at)?->toIso8601String(),
+            'deleted_at' => optional($thread->deleted_at)?->toIso8601String(),
+            'trashed' => $thread->trashed(),
+            'permanently_deletes_at' => optional($thread->permanentlyDeletesAt())?->toIso8601String(),
+            'trash_retention_days' => AiChatThread::TRASH_RETENTION_DAYS,
         ];
 
         if ($withMessages) {

@@ -137,6 +137,68 @@ class MonitoringCheckController extends BaseApiController
         return ApiResponse::success(null, 'Monitoring check deleted.');
     }
 
+    public function previewLogFlush(Request $request, MonitoringCheck $monitoringCheck): JsonResponse
+    {
+        $validated = $request->validate([
+            'older_than_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
+        ]);
+
+        $olderThanDays = array_key_exists('older_than_days', $validated)
+            ? (isset($validated['older_than_days']) ? (int) $validated['older_than_days'] : null)
+            : null;
+
+        return ApiResponse::success(
+            $this->monitoringChecks->previewLogFlush($monitoringCheck, $olderThanDays)
+        );
+    }
+
+    public function flushLogs(Request $request, MonitoringCheck $monitoringCheck): JsonResponse
+    {
+        $validated = $request->validate([
+            'older_than_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
+            'confirm' => ['required', 'accepted'],
+        ]);
+
+        $olderThanDays = array_key_exists('older_than_days', $validated)
+            ? (isset($validated['older_than_days']) ? (int) $validated['older_than_days'] : null)
+            : null;
+
+        $result = $this->monitoringChecks->flushLogs($monitoringCheck, $olderThanDays);
+
+        return ApiResponse::success($result, "Deleted {$result['deleted']} monitoring log row(s).");
+    }
+
+    public function previewOrganizationLogFlush(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'older_than_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
+        ]);
+
+        $olderThanDays = array_key_exists('older_than_days', $validated)
+            ? (isset($validated['older_than_days']) ? (int) $validated['older_than_days'] : null)
+            : null;
+
+        return ApiResponse::success(
+            $this->monitoringChecks->previewLogFlush(null, $olderThanDays)
+        );
+    }
+
+    public function flushOrganizationLogs(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'older_than_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
+            'confirm' => ['required', 'accepted'],
+        ]);
+
+        $olderThanDays = array_key_exists('older_than_days', $validated)
+            ? (isset($validated['older_than_days']) ? (int) $validated['older_than_days'] : null)
+            : null;
+
+        $result = $this->monitoringChecks->flushLogs(null, $olderThanDays);
+
+        return ApiResponse::success($result, "Deleted {$result['deleted']} monitoring log row(s).");
+    }
+
     public function reassign(ReassignMonitoringCheckRequest $request, string $monitoringCheckId): JsonResponse
     {
         $actor = $request->user();

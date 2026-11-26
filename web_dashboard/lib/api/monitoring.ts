@@ -160,6 +160,61 @@ export async function deleteMonitoringCheck(id: string): Promise<void> {
   await api.delete(`/monitoring-checks/${id}`);
 }
 
+export type MonitoringLogFlushPreview = {
+  scope: "check" | "organization";
+  organization_id: string;
+  check_id: string | null;
+  check_name: string | null;
+  total_logs: number;
+  will_delete: number;
+  will_keep: number;
+  older_than_days: number | null;
+  cutoff_at: string | null;
+  oldest_at: string | null;
+  newest_at: string | null;
+  retention_days_config: number;
+};
+
+export type MonitoringLogFlushResult = {
+  deleted: number;
+  preview: MonitoringLogFlushPreview;
+};
+
+export async function previewMonitoringLogFlush(params: {
+  checkId?: string | null;
+  olderThanDays?: number | null;
+}): Promise<MonitoringLogFlushPreview> {
+  const search = new URLSearchParams();
+  if (params.olderThanDays != null) {
+    search.set("older_than_days", String(params.olderThanDays));
+  }
+  const qs = search.toString();
+  const path = params.checkId
+    ? `/monitoring-checks/${params.checkId}/logs/flush-preview`
+    : `/monitoring/logs/flush-preview`;
+  const { data } = await api.get<ApiSuccessResponse<MonitoringLogFlushPreview>>(
+    `${path}${qs ? `?${qs}` : ""}`,
+  );
+  return data.data;
+}
+
+export async function flushMonitoringLogs(params: {
+  checkId?: string | null;
+  olderThanDays?: number | null;
+}): Promise<MonitoringLogFlushResult> {
+  const body: { confirm: boolean; older_than_days?: number | null } = { confirm: true };
+  if (params.olderThanDays != null) {
+    body.older_than_days = params.olderThanDays;
+  } else {
+    body.older_than_days = null;
+  }
+  const path = params.checkId
+    ? `/monitoring-checks/${params.checkId}/logs/flush`
+    : `/monitoring/logs/flush`;
+  const { data } = await api.post<ApiSuccessResponse<MonitoringLogFlushResult>>(path, body);
+  return data.data;
+}
+
 export async function reassignMonitoringCheck(
   checkId: string,
   payload: ReassignMonitoringCheckPayload,

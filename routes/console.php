@@ -54,6 +54,11 @@ Schedule::command('monitoring:prune-logs')
     ->name('site-monitoring:prune-logs')
     ->withoutOverlapping(120);
 
+Schedule::command('ai:prune-chat-threads')
+    ->dailyAt('03:30')
+    ->name('ai:prune-chat-threads')
+    ->withoutOverlapping(60);
+
 Schedule::call(static function (): void {
     app(EmailDeliverabilityTestService::class)->processInbox();
 })

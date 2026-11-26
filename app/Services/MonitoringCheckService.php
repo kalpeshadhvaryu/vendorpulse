@@ -448,4 +448,127 @@ class MonitoringCheckService
     {
         return $this->monitoringChecks->delete($monitoringCheck);
     }
+
+    /**
+     * Preview how many monitoring_logs exist / would be deleted.
+     *
+     * @return array{
+     *   scope: string,
+     *   organization_id: string,
+     *   check_id: ?string,
+     *   check_name: ?string,
+     *   total_logs: int,
+     *   will_delete: int,
+     *   will_keep: int,
+     *   older_than_days: ?int,
+     *   cutoff_at: ?string,
+     *   oldest_at: ?string,
+     *   newest_at: ?string,
+     *   retention_days_config: int
+     * }
+     */
+    public function previewLogFlush(?MonitoringCheck $check, ?int $olderThanDays): array
+    {
+        [$organizationId, $base] = $this->logFlushBaseQuery($check);
+        $total = (clone $base)->count();
+        $oldest = (clone $base)->min('created_at');
+        $newest = (clone $base)->max('created_at');
+
+        $deleteQuery = clone $base;
+        $cutoff = null;
+        if ($olderThanDays !== null) {
+            if ($olderThanDays < 1) {
+                throw ValidationException::withMessages([
+                    'older_than_days' => 'older_than_days must be at least 1, or omitted to clear all logs.',
+                ]);
+            }
+            $cutoff = now()->subDays($olderThanDays);
+            $deleteQuery->where('created_at', '<', $cutoff);
+        }
+
+        $willDelete = (clone $deleteQuery)->count();
+
+        return [
+            'scope' => $check ? 'check' : 'organization',
+            'organization_id' => $organizationId,
+            'check_id' => $check?->id,
+            'check_name' => $check?->name,
+            'total_logs' => $total,
+            'will_delete' => $willDelete,
+            'will_keep' => max(0, $total - $willDelete),
+            'older_than_days' => $olderThanDays,
+            'cutoff_at' => $cutoff?->toIso8601String(),
+            'oldest_at' => $oldest ? Carbon::parse($oldest)->toIso8601String() : null,
+            'newest_at' => $newest ? Carbon::parse($newest)->toIso8601String() : null,
+            'retention_days_config' => (int) config('site-monitoring.log_retention_days', 90),
+        ];
+    }
+
+    /**
+     * Delete monitoring_logs for one check or the active organization.
+     *
+     * @return array{deleted: int, preview: array<string, mixed>}
+     */
+    public function flushLogs(?MonitoringCheck $check, ?int $olderThanDays, int $chunk = 1000): array
+    {
+        $preview = $this->previewLogFlush($check, $olderThanDays);
+        if ($preview['will_delete'] === 0) {
+            return ['deleted' => 0, 'preview' => $preview];
+        }
+
+        [, $base] = $this->logFlushBaseQuery($check);
+        if ($olderThanDays !== null) {
+            $base->where('created_at', '<', now()->subDays($olderThanDays));
+        }
+
+        $chunk = max(1, $chunk);
+        $deleted = 0;
+
+        while (true) {
+            $ids = (clone $base)
+                ->orderBy('created_at')
+                ->limit($chunk)
+                ->pluck('id');
+
+            if ($ids->isEmpty()) {
+                break;
+            }
+
+            $deleted += MonitoringLog::query()->whereIn('id', $ids)->delete();
+        }
+
+        $previewAfter = $this->previewLogFlush($check, $olderThanDays);
+        $preview['will_delete'] = 0;
+        $preview['will_keep'] = $previewAfter['total_logs'];
+        $preview['total_logs'] = $previewAfter['total_logs'];
+        $preview['oldest_at'] = $previewAfter['oldest_at'];
+        $preview['newest_at'] = $previewAfter['newest_at'];
+
+        return ['deleted' => $deleted, 'preview' => $preview];
+    }
+
+    /**
+     * @return array{0: string, 1: \Illuminate\Database\Eloquent\Builder<\App\Models\MonitoringLog>}
+     */
+    private function logFlushBaseQuery(?MonitoringCheck $check): array
+    {
+        if ($check) {
+            return [
+                (string) $check->organization_id,
+                MonitoringLog::query()->where('monitoring_check_id', $check->id),
+            ];
+        }
+
+        $organizationId = $this->currentOrganization->id();
+        if (! $organizationId) {
+            throw ValidationException::withMessages([
+                'organization' => 'Select an organization first to clear organization-wide monitoring history.',
+            ]);
+        }
+
+        return [
+            (string) $organizationId,
+            MonitoringLog::query()->where('organization_id', $organizationId),
+        ];
+    }
 }

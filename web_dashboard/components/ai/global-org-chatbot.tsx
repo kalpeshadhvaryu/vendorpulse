@@ -10,6 +10,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  RotateCcw,
   SendHorizontal,
   Sparkles,
   Trash2,
@@ -24,6 +25,8 @@ import {
   fetchAiAssistStatus,
   fetchAiChatThread,
   fetchAiChatThreads,
+  forceDeleteAiChatThread,
+  restoreAiChatThread,
   updateAiChatThread,
   type AiChatThreadSummary,
   type OrgChatMessage,
@@ -39,6 +42,16 @@ const STORAGE_KEY = "vendorpulse.global-chatbot.corner.v2";
 const FAB_SIZE = 56;
 const EDGE = 16;
 const THREADS_KEY = ["ai-chat-threads"] as const;
+const TRASH_KEY = ["ai-chat-threads-trash"] as const;
+const TRASH_DAYS = 30;
+
+const COLORS = {
+  header: "linear-gradient(120deg, #0f172a 0%, #1e293b 70%, #334155 140%)",
+  fab: "linear-gradient(145deg, #0f172a, #1d4ed8)",
+  accent: "#2563eb",
+  accentHover: "#1d4ed8",
+  userBubble: "#1e293b",
+};
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
@@ -103,6 +116,7 @@ export function GlobalOrgChatbot() {
 
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<"chats" | "trash">("chats");
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<OrgChatMessage[]>([]);
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -122,8 +136,15 @@ export function GlobalOrgChatbot() {
 
   const threadsQuery = useQuery({
     queryKey: [...THREADS_KEY, organizationId ?? "all"],
-    queryFn: fetchAiChatThreads,
+    queryFn: () => fetchAiChatThreads(false),
     enabled: open,
+    staleTime: 15_000,
+  });
+
+  const trashQuery = useQuery({
+    queryKey: [...TRASH_KEY, organizationId ?? "all"],
+    queryFn: () => fetchAiChatThreads(true),
+    enabled: open && (expanded || sidebarTab === "trash"),
     staleTime: 15_000,
   });
 
@@ -136,7 +157,6 @@ export function GlobalOrgChatbot() {
       void queryClient.invalidateQueries({ queryKey: THREADS_KEY });
     },
     onError: (error) => {
-      // Drop the optimistic user turn that has no reply yet.
       setMessages((prev) => {
         if (prev.length === 0) return prev;
         const last = prev[prev.length - 1];
@@ -156,9 +176,30 @@ export function GlobalOrgChatbot() {
 
   const deleteMutation = useMutation({
     mutationFn: deleteAiChatThread,
-    onSuccess: (_data, deletedId) => {
+    onSuccess: (data, deletedId) => {
       if (threadId === deletedId) startNewChat();
+      toast.success(`Moved to trash · permanently deleted after ${data.trash_retention_days} days`);
       void queryClient.invalidateQueries({ queryKey: THREADS_KEY });
+      void queryClient.invalidateQueries({ queryKey: TRASH_KEY });
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: restoreAiChatThread,
+    onSuccess: () => {
+      toast.success("Chat restored");
+      void queryClient.invalidateQueries({ queryKey: THREADS_KEY });
+      void queryClient.invalidateQueries({ queryKey: TRASH_KEY });
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const forceDeleteMutation = useMutation({
+    mutationFn: forceDeleteAiChatThread,
+    onSuccess: () => {
+      toast.success("Chat permanently deleted");
+      void queryClient.invalidateQueries({ queryKey: TRASH_KEY });
     },
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
@@ -170,6 +211,7 @@ export function GlobalOrgChatbot() {
       setThreadTitle(thread.title);
       setMessages([]);
       setInput("");
+      setSidebarTab("chats");
       void queryClient.invalidateQueries({ queryKey: THREADS_KEY });
     },
     onError: (error) => toast.error(getApiErrorMessage(error)),
@@ -194,6 +236,7 @@ export function GlobalOrgChatbot() {
 
   useEffect(() => {
     void queryClient.invalidateQueries({ queryKey: THREADS_KEY });
+    void queryClient.invalidateQueries({ queryKey: TRASH_KEY });
   }, [organizationId, queryClient]);
 
   useEffect(() => {
@@ -279,6 +322,7 @@ export function GlobalOrgChatbot() {
         })),
       );
       setInput("");
+      setSidebarTab("chats");
     } catch (error) {
       toast.error(getApiErrorMessage(error));
     }
@@ -302,7 +346,10 @@ export function GlobalOrgChatbot() {
     });
   }
 
-  const threads = threadsQuery.data ?? [];
+  const threads = threadsQuery.data?.threads ?? [];
+  const trashThreads = trashQuery.data?.threads ?? [];
+  const listLimit = threadsQuery.data?.meta.list_limit ?? 80;
+  const trashDays = trashQuery.data?.meta.trash_retention_days ?? TRASH_DAYS;
   const pinnedThreads = threads.filter((t) => t.pinned);
   const otherThreads = threads.filter((t) => !t.pinned);
 
@@ -314,15 +361,15 @@ export function GlobalOrgChatbot() {
         "flex items-center gap-2 px-3 py-2.5 text-white",
         !expanded && "cursor-grab active:cursor-grabbing",
       )}
-      style={{ background: "linear-gradient(120deg, #0b1f33 0%, #0f3d3a 55%, #0f766e 140%)" }}
+      style={{ background: COLORS.header }}
       onPointerDown={startDrag}
     >
-      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/12 ring-1 ring-white/15">
-        <Sparkles className="h-4 w-4 text-teal-100" />
+      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/15">
+        <Sparkles className="h-4 w-4 text-sky-200" />
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold tracking-tight">{threadTitle}</p>
-        <p className="truncate text-[11px] text-teal-50/75">
+        <p className="truncate text-[11px] text-slate-300/90">
           {activeOrg ? `Scoped to ${activeOrg.name}` : "General chat · pick an org for live data"}
         </p>
       </div>
@@ -368,13 +415,14 @@ export function GlobalOrgChatbot() {
 
   const chatBody = (
     <>
-      <div className="flex-1 space-y-3 overflow-y-auto bg-[radial-gradient(ellipse_at_top,_rgba(15,118,110,0.08),_transparent_55%)] px-3 py-3 sm:px-4">
+      <div className="flex-1 space-y-3 overflow-y-auto bg-[radial-gradient(ellipse_at_top,_rgba(37,99,235,0.07),_transparent_55%)] px-3 py-3 sm:px-4">
         {messages.length === 0 ? (
-          <div className="rounded-2xl border border-teal-900/15 bg-background/80 p-4 text-sm leading-relaxed text-muted-foreground shadow-sm dark:border-teal-400/10 dark:bg-zinc-950/40">
+          <div className="rounded-2xl border border-slate-200/80 bg-background/80 p-4 text-sm leading-relaxed text-muted-foreground shadow-sm dark:border-slate-700/70 dark:bg-zinc-950/40">
             <p className="font-medium text-foreground">Ask anything</p>
             <p className="mt-1">
-              Monitoring setup, vendors, invoices, SEO keywords, security findings, or how VendorPulse
-              works. Chats save automatically — enlarge for history, pins, and a wider view.
+              Monitoring, vendors, invoices, SEO, security, or how VendorPulse works. Chats save
+              automatically. Deleted chats stay in Trash for {trashDays} days, then are permanently
+              removed.
             </p>
           </div>
         ) : null}
@@ -385,14 +433,15 @@ export function GlobalOrgChatbot() {
             className={cn(
               "max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
               msg.role === "user"
-                ? "ml-auto rounded-br-md bg-[#0f766e] text-white"
+                ? "ml-auto rounded-br-md text-white"
                 : "mr-auto rounded-bl-md border border-zinc-200/80 bg-zinc-50 text-zinc-900 dark:border-zinc-700/80 dark:bg-zinc-900/90 dark:text-zinc-100",
             )}
+            style={msg.role === "user" ? { background: COLORS.userBubble } : undefined}
           >
             <p
               className={cn(
                 "text-[10px] font-semibold uppercase tracking-wide",
-                msg.role === "user" ? "text-teal-50/80" : "text-zinc-500 dark:text-zinc-400",
+                msg.role === "user" ? "text-slate-300" : "text-zinc-500 dark:text-zinc-400",
               )}
             >
               {msg.role === "user" ? "You" : "Assistant"}
@@ -403,7 +452,7 @@ export function GlobalOrgChatbot() {
 
         {chatMutation.isPending ? (
           <div className="mr-auto flex max-w-[92%] items-center gap-2 rounded-2xl rounded-bl-md border border-zinc-200/80 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-500 dark:border-zinc-700/80 dark:bg-zinc-900/90 dark:text-zinc-400">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
             Thinking…
           </div>
         ) : null}
@@ -427,7 +476,7 @@ export function GlobalOrgChatbot() {
                 ? "Ask anything about this organization…"
                 : "Ask anything (pick an org for live vendor/invoice data)…"
             }
-            className="min-h-[48px] flex-1 resize-none rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-zinc-400 focus-visible:border-teal-600/50 focus-visible:ring-2 focus-visible:ring-teal-600/25 dark:border-zinc-700 dark:bg-zinc-900/70 dark:placeholder:text-zinc-500"
+            className="min-h-[48px] flex-1 resize-none rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-zinc-400 focus-visible:border-blue-500/50 focus-visible:ring-2 focus-visible:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-900/70 dark:placeholder:text-zinc-500"
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -438,7 +487,8 @@ export function GlobalOrgChatbot() {
           <Button
             type="submit"
             size="icon"
-            className="h-11 w-11 shrink-0 rounded-2xl bg-[#0f766e] text-white hover:bg-[#0d9488]"
+            className="h-11 w-11 shrink-0 rounded-2xl text-white"
+            style={{ background: COLORS.accent }}
             disabled={chatMutation.isPending || !input.trim() || !statusQuery.data?.configured}
           >
             {chatMutation.isPending ? (
@@ -472,7 +522,7 @@ export function GlobalOrgChatbot() {
               className={cn(
                 "group flex items-start gap-0.5 rounded-xl px-1.5 py-1.5 transition",
                 active
-                  ? "bg-teal-600/15 ring-1 ring-teal-600/25"
+                  ? "bg-blue-600/10 ring-1 ring-blue-600/25"
                   : "hover:bg-zinc-100 dark:hover:bg-zinc-800/70",
               )}
             >
@@ -490,7 +540,7 @@ export function GlobalOrgChatbot() {
                 type="button"
                 size="icon"
                 variant="ghost"
-                className="h-7 w-7 shrink-0 text-zinc-500 hover:text-teal-700"
+                className="h-7 w-7 shrink-0 text-zinc-500 hover:text-blue-700"
                 title={thread.pinned ? "Unpin" : "Pin"}
                 onClick={() => pinMutation.mutate({ id: thread.id, pinned: !thread.pinned })}
               >
@@ -501,9 +551,13 @@ export function GlobalOrgChatbot() {
                 size="icon"
                 variant="ghost"
                 className="h-7 w-7 shrink-0 text-zinc-500 hover:text-red-600"
-                title="Delete"
+                title={`Move to trash (${trashDays} days)`}
                 onClick={() => {
-                  if (window.confirm("Delete this saved chat?")) {
+                  if (
+                    window.confirm(
+                      `Move this chat to trash?\n\nIt will be permanently deleted after ${trashDays} days. You can restore it from Trash before then.`,
+                    )
+                  ) {
                     deleteMutation.mutate(thread.id);
                   }
                 }}
@@ -520,11 +574,12 @@ export function GlobalOrgChatbot() {
   const sidebar = (
     <div className="flex h-full w-full flex-col border-r border-zinc-200/80 bg-zinc-50/90 dark:border-zinc-800 dark:bg-zinc-950/80">
       <div className="flex items-center gap-2 border-b border-zinc-200/80 p-3 dark:border-zinc-800">
-        <p className="flex-1 text-sm font-semibold tracking-tight">Saved chats</p>
+        <p className="flex-1 text-sm font-semibold tracking-tight">Chats</p>
         <Button
           type="button"
           size="sm"
-          className="h-8 gap-1 bg-[#0f766e] text-white hover:bg-[#0d9488]"
+          className="h-8 gap-1 text-white"
+          style={{ background: COLORS.accent }}
           onClick={() => createMutation.mutate()}
           disabled={createMutation.isPending}
         >
@@ -536,21 +591,114 @@ export function GlobalOrgChatbot() {
           New
         </Button>
       </div>
+
+      <div className="flex gap-1 border-b border-zinc-200/80 p-2 dark:border-zinc-800">
+        <button
+          type="button"
+          className={cn(
+            "flex-1 rounded-lg px-2 py-1.5 text-xs font-medium transition",
+            sidebarTab === "chats"
+              ? "bg-white text-foreground shadow-sm dark:bg-zinc-800"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+          onClick={() => setSidebarTab("chats")}
+        >
+          Saved
+        </button>
+        <button
+          type="button"
+          className={cn(
+            "flex-1 rounded-lg px-2 py-1.5 text-xs font-medium transition",
+            sidebarTab === "trash"
+              ? "bg-white text-foreground shadow-sm dark:bg-zinc-800"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+          onClick={() => setSidebarTab("trash")}
+        >
+          Trash
+        </button>
+      </div>
+
       <div className="flex-1 space-y-4 overflow-y-auto p-2">
-        {threadsQuery.isLoading ? (
+        {sidebarTab === "chats" ? (
+          threadsQuery.isLoading ? (
+            <div className="flex items-center gap-2 px-2 py-3 text-sm text-zinc-500">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+              Loading…
+            </div>
+          ) : threads.length === 0 ? (
+            <p className="px-2 py-3 text-sm leading-relaxed text-zinc-500">
+              No saved chats yet. Send a message and it will show up here.
+            </p>
+          ) : (
+            <>
+              <ThreadList items={pinnedThreads} label="Pinned" />
+              <ThreadList items={otherThreads} label={pinnedThreads.length ? "Recent" : "Chats"} />
+              <p className="px-2 text-[11px] leading-relaxed text-zinc-500">
+                Showing up to {listLimit} recent chats. Deleted chats stay in Trash for {trashDays}{" "}
+                days, then are permanently deleted.
+              </p>
+            </>
+          )
+        ) : trashQuery.isLoading ? (
           <div className="flex items-center gap-2 px-2 py-3 text-sm text-zinc-500">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
-            Loading…
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+            Loading trash…
           </div>
-        ) : threads.length === 0 ? (
+        ) : trashThreads.length === 0 ? (
           <p className="px-2 py-3 text-sm leading-relaxed text-zinc-500">
-            No saved chats yet. Send a message and it will show up here.
+            Trash is empty. Deleted chats are kept here for {trashDays} days before permanent
+            deletion.
           </p>
         ) : (
-          <>
-            <ThreadList items={pinnedThreads} label="Pinned" />
-            <ThreadList items={otherThreads} label={pinnedThreads.length ? "Recent" : "Chats"} />
-          </>
+          <div className="space-y-1">
+            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
+              Deletes in up to {trashDays} days
+            </p>
+            {trashThreads.map((thread) => (
+              <div
+                key={thread.id}
+                className="flex items-start gap-0.5 rounded-xl px-1.5 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/70"
+              >
+                <div className="min-w-0 flex-1 px-1.5 py-1">
+                  <p className="truncate text-sm font-medium text-foreground">{thread.title}</p>
+                  <p className="truncate text-[11px] text-zinc-500">
+                    Deleted {formatThreadTime(thread.deleted_at)}
+                    {thread.permanently_deletes_at
+                      ? ` · gone ${formatThreadTime(thread.permanently_deletes_at)}`
+                      : ""}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 shrink-0 text-zinc-500 hover:text-blue-700"
+                  title="Restore"
+                  onClick={() => restoreMutation.mutate(thread.id)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 shrink-0 text-zinc-500 hover:text-red-600"
+                  title="Delete forever"
+                  onClick={() => {
+                    if (window.confirm("Permanently delete this chat now? This cannot be undone.")) {
+                      forceDeleteMutation.mutate(thread.id);
+                    }
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))}
+            <p className="px-2 pt-2 text-[11px] leading-relaxed text-zinc-500">
+              Soft-deleted chats are permanently removed after {trashDays} days.
+            </p>
+          </div>
         )}
       </div>
     </div>
@@ -593,10 +741,10 @@ export function GlobalOrgChatbot() {
             aria-label="Open VendorPulse assistant"
             title="Double-click to reset position"
             className={cn(
-              "flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg shadow-teal-950/30 transition hover:scale-[1.03] active:scale-95",
+              "flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg shadow-slate-950/35 transition hover:scale-[1.03] active:scale-95",
               dragging ? "cursor-grabbing" : "cursor-grab",
             )}
-            style={{ background: "linear-gradient(145deg, #0b1f33, #0f766e)" }}
+            style={{ background: COLORS.fab }}
             onPointerDown={startDrag}
             onClick={toggleOpen}
             onDoubleClick={resetToCorner}

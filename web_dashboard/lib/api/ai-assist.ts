@@ -55,10 +55,23 @@ export type AiChatThreadSummary = {
   last_message_at: string | null;
   updated_at: string | null;
   created_at: string | null;
+  deleted_at?: string | null;
+  trashed?: boolean;
+  permanently_deletes_at?: string | null;
+  trash_retention_days?: number;
 };
 
 export type AiChatThreadDetail = AiChatThreadSummary & {
   messages: Array<OrgChatMessage & { created_at?: string | null }>;
+};
+
+export type AiChatThreadsResult = {
+  threads: AiChatThreadSummary[];
+  meta: {
+    trashed: boolean;
+    list_limit: number;
+    trash_retention_days: number;
+  };
 };
 
 export type OrgChatResult = {
@@ -79,11 +92,11 @@ export async function askOrgChat(payload: {
   return data.data;
 }
 
-export async function fetchAiChatThreads(): Promise<AiChatThreadSummary[]> {
-  const { data } = await api.get<ApiSuccessResponse<{ threads: AiChatThreadSummary[] }>>(
-    "/ai/assist/threads",
-  );
-  return data.data.threads;
+export async function fetchAiChatThreads(trashed = false): Promise<AiChatThreadsResult> {
+  const { data } = await api.get<ApiSuccessResponse<AiChatThreadsResult>>("/ai/assist/threads", {
+    params: trashed ? { trashed: 1 } : undefined,
+  });
+  return data.data;
 }
 
 export async function fetchAiChatThread(threadId: string): Promise<AiChatThreadDetail> {
@@ -112,6 +125,23 @@ export async function updateAiChatThread(
   return data.data.thread;
 }
 
-export async function deleteAiChatThread(threadId: string): Promise<void> {
-  await api.delete(`/ai/assist/threads/${threadId}`);
+export async function deleteAiChatThread(threadId: string): Promise<{
+  trash_retention_days: number;
+  permanently_deletes_at: string | null;
+}> {
+  const { data } = await api.delete<
+    ApiSuccessResponse<{ trash_retention_days: number; permanently_deletes_at: string | null }>
+  >(`/ai/assist/threads/${threadId}`);
+  return data.data;
+}
+
+export async function restoreAiChatThread(threadId: string): Promise<AiChatThreadSummary> {
+  const { data } = await api.post<ApiSuccessResponse<{ thread: AiChatThreadSummary }>>(
+    `/ai/assist/threads/${threadId}/restore`,
+  );
+  return data.data.thread;
+}
+
+export async function forceDeleteAiChatThread(threadId: string): Promise<void> {
+  await api.delete(`/ai/assist/threads/${threadId}/force`);
 }

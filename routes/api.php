@@ -103,9 +103,13 @@ Route::prefix('v1')->group(function (): void {
             Route::apiResource('vendor-emails', VendorEmailController::class);
             Route::apiResource('invoices', InvoiceController::class);
             Route::get('monitoring-checks/{monitoring_check}/logs', [MonitoringCheckController::class, 'logs']);
+            Route::get('monitoring-checks/{monitoring_check}/logs/flush-preview', [MonitoringCheckController::class, 'previewLogFlush']);
+            Route::post('monitoring-checks/{monitoring_check}/logs/flush', [MonitoringCheckController::class, 'flushLogs']);
             Route::get('monitoring-checks/{monitoring_check}/log-summary', [MonitoringCheckController::class, 'logSummary']);
             Route::get('monitoring-checks/{monitoring_check}/server-analytics', [MonitoringCheckController::class, 'serverAnalytics']);
             Route::post('monitoring-checks/{monitoring_check}/run', [MonitoringCheckController::class, 'run']);
+            Route::get('monitoring/logs/flush-preview', [MonitoringCheckController::class, 'previewOrganizationLogFlush']);
+            Route::post('monitoring/logs/flush', [MonitoringCheckController::class, 'flushOrganizationLogs']);
             Route::apiResource('monitoring-checks', MonitoringCheckController::class);
 
             Route::get('experience-monitoring-tests/{experience_monitoring_test}/runs', [ExperienceMonitoringController::class, 'runs']);
@@ -175,7 +179,9 @@ Route::prefix('v1')->group(function (): void {
             Route::post('ai/assist/threads', [AiAssistController::class, 'storeThread']);
             Route::get('ai/assist/threads/{thread}', [AiAssistController::class, 'showThread'])->whereUuid('thread');
             Route::patch('ai/assist/threads/{thread}', [AiAssistController::class, 'updateThread'])->whereUuid('thread');
+            Route::post('ai/assist/threads/{thread}/restore', [AiAssistController::class, 'restoreThread'])->whereUuid('thread');
             Route::delete('ai/assist/threads/{thread}', [AiAssistController::class, 'destroyThread'])->whereUuid('thread');
+            Route::delete('ai/assist/threads/{thread}/force', [AiAssistController::class, 'forceDestroyThread'])->whereUuid('thread');
             Route::get('social-accounts', [DomainSocialAccountController::class, 'index']);
             Route::post('social-accounts', [DomainSocialAccountController::class, 'store']);
             Route::patch('social-accounts/{domain_social_account}', [DomainSocialAccountController::class, 'update']);

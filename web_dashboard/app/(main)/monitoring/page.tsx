@@ -30,6 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MonitoringCheckDeleteSheet } from "@/components/monitoring/monitoring-check-delete-sheet";
+import { MonitoringLogFlushSheet } from "@/components/monitoring/monitoring-log-flush-sheet";
 import { MonitoringCheckReassignSheet } from "@/components/monitoring/monitoring-check-reassign-sheet";
 import { MonitoringCheckUpsertSheet } from "@/components/monitoring/monitoring-check-upsert-sheet";
 import { useAuthStore } from "@/stores/auth-store";
@@ -106,8 +107,12 @@ function MonitoringPageContent() {
   const [upsertCheck, setUpsertCheck] = useState<MonitoringCheck | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteCheckRow, setDeleteCheckRow] = useState<MonitoringCheck | null>(null);
+  const [flushOpen, setFlushOpen] = useState(false);
+  const [flushCheck, setFlushCheck] = useState<MonitoringCheck | null>(null);
+  const [flushDefaultScope, setFlushDefaultScope] = useState<"check" | "organization">("check");
   const [reassignOpen, setReassignOpen] = useState(false);
   const [reassignCheck, setReassignCheck] = useState<MonitoringCheck | null>(null);
+  const organizationId = useAuthStore((s) => s.organizationId);
   const [search, setSearch] = useState("");
   const [checkType, setCheckType] = useState<"all" | MonitoringCheckType>("all");
   const [page, setPage] = useState(1);
@@ -189,6 +194,18 @@ function MonitoringPageContent() {
     setReassignOpen(true);
   }
 
+  function openFlushCheck(c: MonitoringCheck) {
+    setFlushCheck(c);
+    setFlushDefaultScope("check");
+    setFlushOpen(true);
+  }
+
+  function openFlushOrganization() {
+    setFlushCheck(null);
+    setFlushDefaultScope("organization");
+    setFlushOpen(true);
+  }
+
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6">
       <div>
@@ -239,6 +256,20 @@ function MonitoringPageContent() {
                   <option value="50">50 / page</option>
                   <option value="100">100 / page</option>
                 </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0 self-start sm:self-auto"
+                  disabled={!organizationId}
+                  title={
+                    organizationId
+                      ? "Clear monitoring log history for this organization"
+                      : "Select an organization first"
+                  }
+                  onClick={openFlushOrganization}
+                >
+                  Clear history
+                </Button>
                 <Button type="button" className="shrink-0 self-start sm:self-auto" onClick={openCreate}>
                   <Plus className="size-4" />
                   Add check
@@ -348,6 +379,9 @@ function MonitoringPageContent() {
                                 <DropdownMenuContent align="end">
                                   <DropdownMenuItem asChild>
                                     <Link href={`/monitoring/${c.id}/history`}>History &amp; uptime</Link>
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => openFlushCheck(c)}>
+                                    Clear history
                                   </DropdownMenuItem>
                                   <DropdownMenuItem onClick={() => openEdit(c)}>Edit</DropdownMenuItem>
                                   {isGlobalAdmin ? (
@@ -473,6 +507,16 @@ function MonitoringPageContent() {
         onOpenChange={(open) => {
           setDeleteOpen(open);
           if (!open) setDeleteCheckRow(null);
+        }}
+      />
+
+      <MonitoringLogFlushSheet
+        check={flushCheck}
+        open={flushOpen}
+        defaultScope={flushDefaultScope}
+        onOpenChange={(open) => {
+          setFlushOpen(open);
+          if (!open) setFlushCheck(null);
         }}
       />
 
