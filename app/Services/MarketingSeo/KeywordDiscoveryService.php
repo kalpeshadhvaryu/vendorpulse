@@ -47,6 +47,8 @@ class KeywordDiscoveryService
         array $seedPhrases = [],
         bool $verifyRanking = true,
         ?string $organizationId = null,
+        int $verifyLimit = 25,
+        int $maxCandidates = 60,
     ): array {
         if (! $this->isConfigured()) {
             throw new RuntimeException(
@@ -76,7 +78,7 @@ class KeywordDiscoveryService
         /** @var array<string, array{phrase:string,source:string}> $candidates */
         $candidates = [];
 
-        foreach (array_slice($seedList, 0, 4) as $seed) {
+        foreach (array_slice($seedList, 0, 8) as $seed) {
             foreach ($this->relatedFromGoogleSearch($seed, $country, $language, $device) as $row) {
                 $phrase = $this->normalizePhrase($row['phrase']);
                 if ($phrase === '' || isset($candidates[$phrase])) {
@@ -120,24 +122,27 @@ class KeywordDiscoveryService
             : 'https://'.$domain;
 
         $rows = [];
-        $verifyBudget = $verifyRanking ? 10 : 0;
+        $verifyBudget = $verifyRanking ? max(1, min(50, $verifyLimit)) : 0;
+        $maxCandidates = max(10, min(100, $maxCandidates));
         $verified = 0;
 
         foreach ($candidates as $candidate) {
             $ranking = false;
             $position = null;
             $url = null;
+            $wasVerified = false;
 
             if ($verified < $verifyBudget) {
+                $wasVerified = true;
                 try {
                     $check = $this->probeRank($candidate['phrase'], $domain, $country, $language, $device);
                     $position = $check['google_position'];
                     $url = $check['google_url'];
                     $ranking = $position !== null;
-                    $verified++;
                 } catch (\Throwable) {
                     // Keep candidate even if one probe fails.
                 }
+                $verified++;
             }
 
             $rows[] = [
@@ -148,6 +153,7 @@ class KeywordDiscoveryService
                 'google_url' => $url,
                 'already_tracked' => isset($tracked[$candidate['phrase']]),
                 'target_url' => $targetUrl,
+                'verified' => $wasVerified,
             ];
         }
 
@@ -170,9 +176,11 @@ class KeywordDiscoveryService
             'language' => strtolower($language),
             'device' => $device === 'mobile' ? 'mobile' : 'desktop',
             'target_url' => $targetUrl,
-            'candidates' => array_values(array_slice($rows, 0, 40)),
+            'verify_limit' => $verifyBudget,
+            'candidates' => array_values(array_slice($rows, 0, $maxCandidates)),
             'note' => 'Candidates come from Google related searches and autocomplete via SerpAPI. '
                 .'Up to '.$verifyBudget.' phrases were probed for current organic ranking of '.$domain.'. '
+                .'More candidates may appear without a rank until probed. '
                 .'For a complete Search Console query list, a GSC integration can be added later.',
         ];
     }

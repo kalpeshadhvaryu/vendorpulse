@@ -128,6 +128,8 @@ class SeoKeywordController extends BaseApiController
             'seeds' => ['nullable', 'array', 'max:8'],
             'seeds.*' => ['string', 'max:255'],
             'verify_ranking' => ['nullable', 'boolean'],
+            'verify_limit' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'max_candidates' => ['nullable', 'integer', 'min:10', 'max:100'],
         ]);
 
         try {
@@ -139,6 +141,8 @@ class SeoKeywordController extends BaseApiController
                 seedPhrases: array_values($validated['seeds'] ?? []),
                 verifyRanking: (bool) ($validated['verify_ranking'] ?? true),
                 organizationId: $this->organizationId(),
+                verifyLimit: (int) ($validated['verify_limit'] ?? 25),
+                maxCandidates: (int) ($validated['max_candidates'] ?? 60),
             );
         } catch (RuntimeException $e) {
             return ApiResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -154,7 +158,7 @@ class SeoKeywordController extends BaseApiController
     public function import(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'phrases' => ['required', 'array', 'min:1', 'max:40'],
+            'phrases' => ['required', 'array', 'min:1', 'max:100'],
             'phrases.*' => ['required', 'string', 'max:255'],
             'target_url' => ['nullable', 'url', 'max:2048'],
             'country' => ['nullable', 'string', 'size:2'],

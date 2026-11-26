@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, Settings, User } from "lucide-react";
+import { GlobalOrgChatbot } from "@/components/ai/global-org-chatbot";
 import { MobileNav, SidebarNav } from "@/components/layout/sidebar-nav";
 import { OrgSwitcher } from "@/components/layout/org-switcher";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -141,6 +142,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
+      <GlobalOrgChatbot />
     </div>
   );
 }

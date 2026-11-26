@@ -170,6 +170,12 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('ai/assist/status', [AiAssistController::class, 'status']);
             Route::post('ai/assist/finding', [AiAssistController::class, 'finding']);
+            Route::post('ai/assist/chat', [AiAssistController::class, 'chat']);
+            Route::get('ai/assist/threads', [AiAssistController::class, 'threads']);
+            Route::post('ai/assist/threads', [AiAssistController::class, 'storeThread']);
+            Route::get('ai/assist/threads/{thread}', [AiAssistController::class, 'showThread'])->whereUuid('thread');
+            Route::patch('ai/assist/threads/{thread}', [AiAssistController::class, 'updateThread'])->whereUuid('thread');
+            Route::delete('ai/assist/threads/{thread}', [AiAssistController::class, 'destroyThread'])->whereUuid('thread');
             Route::get('social-accounts', [DomainSocialAccountController::class, 'index']);
             Route::post('social-accounts', [DomainSocialAccountController::class, 'store']);
             Route::patch('social-accounts/{domain_social_account}', [DomainSocialAccountController::class, 'update']);

@@ -127,6 +127,8 @@ export type DiscoverKeywordsPayload = {
   device?: SeoKeywordDevice;
   seeds?: string[];
   verify_ranking?: boolean;
+  verify_limit?: number;
+  max_candidates?: number;
 };
 
 export async function discoverSeoKeywords(

@@ -1,18 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Download, LockKeyhole, Sparkles, ShieldAlert, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Download,
+  Loader2,
+  LockKeyhole,
+  MessageCircle,
+  SendHorizontal,
+  Sparkles,
+  ShieldAlert,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { askAiFindingAssist, fetchAiAssistStatus } from "@/lib/api/ai-assist";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  askAiFindingAssist,
+  askOrgChat,
+  fetchAiAssistStatus,
+  type OrgChatMessage,
+} from "@/lib/api/ai-assist";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { runSecurityAudit } from "@/lib/api/vapt-web-health";
 import type { SecurityAuditFinding, SecurityAuditReport } from "@/lib/api/types";
+import { cn } from "@/lib/utils";
 
 function statusBadge(status: string) {
   if (status === "fail") return <Badge variant="destructive">Fail</Badge>;
@@ -30,8 +46,11 @@ export default function SecurityAuditPage() {
   const [authorized, setAuthorized] = useState(false);
   const [report, setReport] = useState<SecurityAuditReport | null>(null);
   const [filter, setFilter] = useState<"all" | "fail" | "warning" | "pass">("all");
+  const [chatOpen, setChatOpen] = useState(false);
   const [activeFinding, setActiveFinding] = useState<SecurityAuditFinding | null>(null);
-  const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<OrgChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const aiStatusQuery = useQuery({
     queryKey: ["ai-assist-status"],
@@ -51,18 +70,49 @@ export default function SecurityAuditPage() {
   const aiMutation = useMutation({
     mutationFn: askAiFindingAssist,
     onSuccess: (data) => {
-      setAiSuggestion(data.suggestion);
+      setChatMessages((prev) => [...prev, { role: "assistant", content: data.suggestion }]);
     },
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
+
+  const followUpMutation = useMutation({
+    mutationFn: askOrgChat,
+    onSuccess: (data) => {
+      setChatMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages, chatOpen, aiMutation.isPending, followUpMutation.isPending]);
 
   const findings = (report?.findings ?? []).filter((item) =>
     filter === "all" ? true : item.status === filter,
   );
 
+  const chatBusy = aiMutation.isPending || followUpMutation.isPending;
+
+  function findingPrompt(item: SecurityAuditFinding) {
+    const target = report?.final_url || report?.target_url || targetUrl || "unknown target";
+    return [
+      `Help me fix this Website Security Audit finding on ${target}.`,
+      `Title: ${item.title}`,
+      `Status: ${item.status} · Severity: ${item.severity} · Category: ${item.category}`,
+      `Explanation: ${item.explanation}`,
+      item.suggestion ? `Built-in tip: ${item.suggestion}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
   function openAiAssist(item: SecurityAuditFinding) {
+    const userTurn: OrgChatMessage = { role: "user", content: findingPrompt(item) };
     setActiveFinding(item);
-    setAiSuggestion(null);
+    setChatMessages([userTurn]);
+    setChatInput("");
+    setChatOpen(true);
+    if (!aiStatusQuery.data?.configured) return;
     aiMutation.mutate({
       source: "security-audit",
       target: report?.final_url || report?.target_url || targetUrl,
@@ -74,6 +124,29 @@ export default function SecurityAuditPage() {
       suggestion: item.suggestion,
       evidence: item.evidence ?? null,
     });
+  }
+
+  function closeChat(open: boolean) {
+    setChatOpen(open);
+    if (!open) {
+      setActiveFinding(null);
+      setChatMessages([]);
+      setChatInput("");
+    }
+  }
+
+  function sendFollowUp() {
+    const text = chatInput.trim();
+    if (!text || chatBusy) return;
+    if (!aiStatusQuery.data?.configured) {
+      toast.error("Add an xAI API key in Settings → API");
+      return;
+    }
+
+    const history = chatMessages.slice(-8);
+    setChatMessages((prev) => [...prev, { role: "user", content: text }]);
+    setChatInput("");
+    followUpMutation.mutate({ message: text, history });
   }
 
   return (
@@ -100,9 +173,9 @@ export default function SecurityAuditPage() {
           </CardTitle>
           <CardDescription>
             Standard maps configuration and surfaces. Deep adds safe reflected-XSS / SQL-error probes (no
-            destructive payloads). Click a finding to open AI Assist for fix guidance.
+            destructive payloads). Click <strong>Ask AI</strong> on a finding to open the assist chat.
             {aiStatusQuery.data && !aiStatusQuery.data.configured
-              ? " Add an xAI key in Settings → API integrations to enable AI Assist."
+              ? " Add an xAI key in Settings → API to enable AI Assist."
               : ""}
           </CardDescription>
         </CardHeader>
@@ -267,112 +340,167 @@ export default function SecurityAuditPage() {
             </CardContent>
           </Card>
 
-          <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
-            <Card className="border-border/60">
-              <CardHeader>
-                <CardTitle className="text-base">Findings</CardTitle>
-                <CardDescription>
-                  {findings.length} shown · click a finding for AI Assist · target{" "}
-                  {report.final_url || report.target_url}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {findings.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No findings for this filter.</p>
-                ) : (
-                  findings.map((item: SecurityAuditFinding, idx) => (
-                    <button
-                      key={`${item.title}-${idx}`}
-                      type="button"
-                      className="w-full rounded-lg border border-border/60 p-3 text-left transition hover:bg-muted/40"
-                      onClick={() => openAiAssist(item)}
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        {statusBadge(item.status)}
-                        <Badge variant="outline">{item.severity}</Badge>
-                        <span className="text-xs capitalize text-muted-foreground">
-                          {categoryLabel(item.category)}
-                        </span>
-                        <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          AI Assist
-                        </span>
-                      </div>
-                      <p className="mt-2 font-medium">{item.title}</p>
-                      <p className="mt-1 text-sm text-muted-foreground">{item.explanation}</p>
-                      <p className="mt-2 text-sm">
-                        <span className="font-medium">Suggestion:</span> {item.suggestion}
-                      </p>
-                    </button>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-
-            <Card className="border-border/60 lg:sticky lg:top-4 lg:self-start">
-              <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
-                <div>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <Sparkles className="h-4 w-4" />
-                    AI Assist
-                  </CardTitle>
-                  <CardDescription>
-                    {activeFinding
-                      ? activeFinding.title
-                      : "Select a finding to get xAI fix guidance."}
-                  </CardDescription>
-                </div>
-                {activeFinding ? (
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => {
-                      setActiveFinding(null);
-                      setAiSuggestion(null);
-                    }}
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                ) : null}
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {!aiStatusQuery.data?.configured ? (
-                  <p className="text-sm text-muted-foreground">
-                    Configure xAI in <code className="rounded bg-muted px-1">Settings → API integrations</code>{" "}
-                    to enable suggestions.
-                  </p>
-                ) : null}
-                {aiMutation.isPending ? (
-                  <p className="text-sm text-muted-foreground">Asking xAI for a fix plan…</p>
-                ) : null}
-                {aiSuggestion ? (
-                  <div className="whitespace-pre-wrap rounded-lg border border-border/60 bg-muted/20 p-3 text-sm leading-relaxed">
-                    {aiSuggestion}
+          <Card className="border-border/60">
+            <CardHeader>
+              <CardTitle className="text-base">Findings</CardTitle>
+              <CardDescription>
+                {findings.length} shown · target {report.final_url || report.target_url}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {findings.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No findings for this filter.</p>
+              ) : (
+                findings.map((item: SecurityAuditFinding, idx) => (
+                  <div key={`${item.title}-${idx}`} className="rounded-lg border border-border/60 p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {statusBadge(item.status)}
+                      <Badge variant="outline">{item.severity}</Badge>
+                      <span className="text-xs capitalize text-muted-foreground">
+                        {categoryLabel(item.category)}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="ml-auto gap-1.5"
+                        onClick={() => openAiAssist(item)}
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        Ask AI
+                      </Button>
+                    </div>
+                    <p className="mt-2 font-medium">{item.title}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{item.explanation}</p>
+                    <p className="mt-2 text-sm">
+                      <span className="font-medium">Suggestion:</span> {item.suggestion}
+                    </p>
                   </div>
-                ) : activeFinding && !aiMutation.isPending ? (
-                  <p className="text-sm text-muted-foreground">No suggestion yet.</p>
-                ) : null}
-                {activeFinding ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={aiMutation.isPending || !aiStatusQuery.data?.configured}
-                    onClick={() => openAiAssist(activeFinding)}
-                  >
-                    Regenerate
-                  </Button>
-                ) : null}
-              </CardContent>
-            </Card>
-          </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
 
           {report.scope_note ? (
             <p className="text-xs text-muted-foreground">{report.scope_note}</p>
           ) : null}
         </>
       ) : null}
+
+      <Sheet open={chatOpen} onOpenChange={closeChat}>
+        <SheetContent
+          side="right"
+          className="flex h-full w-full max-w-full flex-col border-l p-0 sm:max-w-md md:max-w-lg"
+        >
+          <SheetHeader className="border-b border-border/60 px-4 pb-3 pt-4 pr-12 text-left">
+            <SheetTitle className="flex items-center gap-2 text-base">
+              <Sparkles className="h-4 w-4" />
+              AI Assist
+            </SheetTitle>
+            <p className="text-xs text-muted-foreground">
+              Chat about this finding · ask follow-ups · powered by xAI
+            </p>
+          </SheetHeader>
+
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
+            {chatMessages.map((msg, idx) => (
+              <div
+                key={`${msg.role}-${idx}`}
+                className={cn(
+                  "max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
+                  msg.role === "user"
+                    ? "ml-auto rounded-br-md bg-primary text-primary-foreground"
+                    : "mr-auto rounded-bl-md border border-border/60 bg-muted/30",
+                )}
+              >
+                <p
+                  className={cn(
+                    "text-[11px] font-medium uppercase tracking-wide",
+                    msg.role === "user" ? "opacity-80" : "text-muted-foreground",
+                  )}
+                >
+                  {msg.role === "user" ? "You" : "AI Assist"}
+                </p>
+                <div className="mt-1 whitespace-pre-wrap">
+                  {msg.role === "user" && activeFinding && idx === 0 ? (
+                    <>
+                      <p className="font-medium">{activeFinding.title}</p>
+                      <p className="mt-1 text-xs opacity-90">{activeFinding.explanation}</p>
+                      {activeFinding.suggestion ? (
+                        <p className="mt-2 text-xs opacity-80">Built-in tip: {activeFinding.suggestion}</p>
+                      ) : null}
+                    </>
+                  ) : (
+                    msg.content
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {chatBusy ? (
+              <div className="mr-auto flex max-w-[92%] items-center gap-2 rounded-2xl rounded-bl-md border border-border/60 bg-muted/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Thinking…
+              </div>
+            ) : null}
+
+            {!aiStatusQuery.data?.configured ? (
+              <div className="mr-auto max-w-[92%] rounded-2xl rounded-bl-md border border-border/60 bg-muted/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                Configure xAI in Settings → API to enable chat.
+              </div>
+            ) : null}
+
+            <div ref={chatEndRef} />
+          </div>
+
+          <div className="border-t border-border/60 p-4">
+            <form
+              className="flex items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendFollowUp();
+              }}
+            >
+              <textarea
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                rows={2}
+                placeholder="Ask a follow-up… e.g. how do I fix this in nginx?"
+                className="min-h-[44px] flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    sendFollowUp();
+                  }
+                }}
+              />
+              <Button
+                type="submit"
+                size="icon"
+                className="h-10 w-10 shrink-0 rounded-xl"
+                disabled={chatBusy || !chatInput.trim() || !aiStatusQuery.data?.configured}
+              >
+                {chatBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
+              </Button>
+            </form>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="flex-1 gap-1.5"
+                disabled={!activeFinding || chatBusy || !aiStatusQuery.data?.configured}
+                onClick={() => activeFinding && openAiAssist(activeFinding)}
+              >
+                <Sparkles className="h-4 w-4" />
+                Regenerate
+              </Button>
+              <Button type="button" variant="outline" onClick={() => closeChat(false)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

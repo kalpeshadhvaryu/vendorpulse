@@ -258,6 +258,8 @@ export default function KeywordsPage() {
                   .map((s) => s.trim())
                   .filter(Boolean),
                 verify_ranking: true,
+                verify_limit: 25,
+                max_candidates: 60,
               });
             }}
           >
