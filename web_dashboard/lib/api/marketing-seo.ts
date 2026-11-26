@@ -99,3 +99,65 @@ export async function checkSeoKeyword(
 
   return data.data;
 }
+
+export type KeywordDiscoveryCandidate = {
+  phrase: string;
+  source: string;
+  ranking: boolean;
+  google_position: number | null;
+  google_url: string | null;
+  already_tracked: boolean;
+  target_url?: string;
+};
+
+export type KeywordDiscoveryResult = {
+  domain: string;
+  country: string;
+  language: string;
+  device: string;
+  target_url: string;
+  candidates: KeywordDiscoveryCandidate[];
+  note: string;
+};
+
+export type DiscoverKeywordsPayload = {
+  target: string;
+  country?: string;
+  language?: string;
+  device?: SeoKeywordDevice;
+  seeds?: string[];
+  verify_ranking?: boolean;
+};
+
+export async function discoverSeoKeywords(
+  payload: DiscoverKeywordsPayload,
+): Promise<KeywordDiscoveryResult> {
+  const { data } = await api.post<ApiSuccessResponse<KeywordDiscoveryResult>>(
+    "/marketing-seo/keywords/discover",
+    payload,
+  );
+  return data.data;
+}
+
+export type ImportSeoKeywordsPayload = {
+  phrases: string[];
+  target_url?: string | null;
+  country?: string;
+  language?: string;
+  device?: SeoKeywordDevice;
+  priority?: SeoKeywordPriority;
+};
+
+export async function importSeoKeywords(
+  payload: ImportSeoKeywordsPayload,
+): Promise<{ created: SeoKeyword[]; skipped: string[]; created_count: number; skipped_count: number }> {
+  const { data } = await api.post<
+    ApiSuccessResponse<{
+      created: SeoKeyword[];
+      skipped: string[];
+      created_count: number;
+      skipped_count: number;
+    }>
+  >("/marketing-seo/keywords/import", payload);
+  return data.data;
+}

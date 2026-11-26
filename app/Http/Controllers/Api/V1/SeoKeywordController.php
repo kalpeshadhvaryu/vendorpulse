@@ -5,15 +5,23 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Requests\Api\V1\SeoKeywords\StoreSeoKeywordRequest;
 use App\Http\Requests\Api\V1\SeoKeywords\UpdateSeoKeywordRequest;
 use App\Models\SeoKeyword;
+use App\Services\MarketingSeo\KeywordDiscoveryService;
 use App\Services\MarketingSeo\KeywordRankCheckService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 class SeoKeywordController extends BaseApiController
 {
-    public function __construct(private readonly KeywordRankCheckService $checks) {}
+    public function __construct(
+        private readonly KeywordRankCheckService $checks,
+        private readonly KeywordDiscoveryService $discovery,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -108,6 +116,123 @@ class SeoKeywordController extends BaseApiController
             'check' => $result['check'],
             'provider_configured' => $this->checks->isProviderConfigured(),
         ], $result['check']->error ? 'Check finished with errors.' : 'Rank check completed.');
+    }
+
+    public function discover(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'target' => ['required', 'string', 'max:2048'],
+            'country' => ['nullable', 'string', 'size:2'],
+            'language' => ['nullable', 'string', 'max:16'],
+            'device' => ['nullable', Rule::in(['desktop', 'mobile'])],
+            'seeds' => ['nullable', 'array', 'max:8'],
+            'seeds.*' => ['string', 'max:255'],
+            'verify_ranking' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $result = $this->discovery->discover(
+                targetUrlOrDomain: $validated['target'],
+                country: strtolower((string) ($validated['country'] ?? 'in')),
+                language: strtolower((string) ($validated['language'] ?? 'en')),
+                device: (string) ($validated['device'] ?? 'desktop'),
+                seedPhrases: array_values($validated['seeds'] ?? []),
+                verifyRanking: (bool) ($validated['verify_ranking'] ?? true),
+                organizationId: $this->organizationId(),
+            );
+        } catch (RuntimeException $e) {
+            return ApiResponse::error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (Throwable $e) {
+            report($e);
+
+            return ApiResponse::error('Keyword discovery failed.', Response::HTTP_BAD_GATEWAY);
+        }
+
+        return ApiResponse::success($result, 'Keyword candidates ready.');
+    }
+
+    public function import(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'phrases' => ['required', 'array', 'min:1', 'max:40'],
+            'phrases.*' => ['required', 'string', 'max:255'],
+            'target_url' => ['nullable', 'url', 'max:2048'],
+            'country' => ['nullable', 'string', 'size:2'],
+            'language' => ['nullable', 'string', 'max:16'],
+            'device' => ['nullable', Rule::in(['desktop', 'mobile'])],
+            'priority' => ['nullable', Rule::in(['high', 'medium', 'low'])],
+        ]);
+
+        $organizationId = $this->organizationId();
+        $country = strtolower((string) ($validated['country'] ?? 'in'));
+        $language = strtolower((string) ($validated['language'] ?? 'en'));
+        $device = (string) ($validated['device'] ?? 'desktop');
+        $priority = (string) ($validated['priority'] ?? 'medium');
+        $targetUrl = $validated['target_url'] ?? null;
+        if (is_string($targetUrl) && $targetUrl !== '' && ! str_contains($targetUrl, '://')) {
+            $targetUrl = 'https://'.$targetUrl;
+        }
+        $domain = $this->checks->domainFromUrl($targetUrl);
+
+        $created = [];
+        $skipped = [];
+
+        DB::transaction(function () use (
+            $validated,
+            $organizationId,
+            $country,
+            $language,
+            $device,
+            $priority,
+            $targetUrl,
+            $domain,
+            $request,
+            &$created,
+            &$skipped,
+        ): void {
+            foreach ($validated['phrases'] as $rawPhrase) {
+                $phrase = trim(preg_replace('/\s+/', ' ', (string) $rawPhrase) ?? (string) $rawPhrase);
+                if ($phrase === '') {
+                    continue;
+                }
+
+                $exists = SeoKeyword::query()
+                    ->where('organization_id', $organizationId)
+                    ->where('phrase', $phrase)
+                    ->where('country', $country)
+                    ->where('language', $language)
+                    ->where('device', $device)
+                    ->exists();
+
+                if ($exists) {
+                    $skipped[] = $phrase;
+                    continue;
+                }
+
+                $keyword = SeoKeyword::query()->create([
+                    'organization_id' => $organizationId,
+                    'phrase' => $phrase,
+                    'priority' => $priority,
+                    'target_url' => $targetUrl,
+                    'target_domain' => $domain,
+                    'country' => $country,
+                    'language' => $language,
+                    'device' => $device,
+                    'status' => 'active',
+                    'created_by' => $request->user()?->id,
+                    'next_check_at' => now(),
+                ]);
+
+                $created[] = $this->present($keyword);
+            }
+        });
+
+        return ApiResponse::success([
+            'created' => $created,
+            'skipped' => $skipped,
+            'created_count' => count($created),
+            'skipped_count' => count($skipped),
+        ], 'Selected keywords imported.');
     }
 
     private function assertOrg(SeoKeyword $keyword): void

@@ -10,6 +10,7 @@ export const queryKeys = {
   organizationSmtpSettings: ["organization-smtp-settings"] as const,
   managementEmailSettings: ["management-email-settings"] as const,
   mainSmtpSettings: ["main-smtp-settings"] as const,
+  integrationSettings: ["integration-settings"] as const,
   vendors: (params?: Record<string, string>) => ["vendors", params ?? {}] as const,
   vendorEmails: (vendorId: string) => ["vendor-emails", vendorId] as const,
   invoices: (params?: Record<string, string>) => ["invoices", params ?? {}] as const,

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AiAssistController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\CloudflareZoneController;
 use App\Http\Controllers\Api\V1\DashboardAnalyticsController;
@@ -78,6 +79,8 @@ Route::prefix('v1')->group(function (): void {
         Route::get('settings/main-smtp', [SystemSettingsController::class, 'showMainSmtpSettings']);
         Route::put('settings/main-smtp', [SystemSettingsController::class, 'updateMainSmtpSettings']);
         Route::post('settings/main-smtp/test', [SystemSettingsController::class, 'sendMainSmtpTestEmail']);
+        Route::get('settings/integrations', [SystemSettingsController::class, 'showIntegrationSettings']);
+        Route::put('settings/integrations', [SystemSettingsController::class, 'updateIntegrationSettings']);
 
         // Option B: company Cloudflare catalog (admin) + assigned domains (org).
         Route::get('cloudflare/status', [CloudflareZoneController::class, 'status']);
@@ -158,10 +161,15 @@ Route::prefix('v1')->group(function (): void {
             Route::post('marketing-seo/on-page-audit', [MarketingSeoController::class, 'onPageAudit']);
             Route::get('marketing-seo/keywords', [SeoKeywordController::class, 'index']);
             Route::post('marketing-seo/keywords', [SeoKeywordController::class, 'store']);
+            Route::post('marketing-seo/keywords/discover', [SeoKeywordController::class, 'discover']);
+            Route::post('marketing-seo/keywords/import', [SeoKeywordController::class, 'import']);
             Route::get('marketing-seo/keywords/{seo_keyword}', [SeoKeywordController::class, 'show'])->whereUuid('seo_keyword');
             Route::patch('marketing-seo/keywords/{seo_keyword}', [SeoKeywordController::class, 'update'])->whereUuid('seo_keyword');
             Route::delete('marketing-seo/keywords/{seo_keyword}', [SeoKeywordController::class, 'destroy'])->whereUuid('seo_keyword');
             Route::post('marketing-seo/keywords/{seo_keyword}/check', [SeoKeywordController::class, 'check'])->whereUuid('seo_keyword');
+
+            Route::get('ai/assist/status', [AiAssistController::class, 'status']);
+            Route::post('ai/assist/finding', [AiAssistController::class, 'finding']);
             Route::get('social-accounts', [DomainSocialAccountController::class, 'index']);
             Route::post('social-accounts', [DomainSocialAccountController::class, 'store']);
             Route::patch('social-accounts/{domain_social_account}', [DomainSocialAccountController::class, 'update']);

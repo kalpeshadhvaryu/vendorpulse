@@ -11,6 +11,7 @@ import {
   ClipboardCopy,
   FileSpreadsheet,
   Inbox,
+  KeyRound,
   LayoutGrid,
   Mail,
   User,
@@ -37,6 +38,10 @@ import {
   fetchManagementEmailSettings,
   updateManagementEmailSettings,
 } from "@/lib/api/management-email-settings";
+import {
+  fetchIntegrationSettings,
+  updateIntegrationSettings,
+} from "@/lib/api/integration-settings";
 import { queryKeys } from "@/lib/api/query-keys";
 import { useAuthStore, useOrganizations } from "@/stores/auth-store";
 import { publicApiBaseUrl } from "@/lib/api/public-url";
@@ -91,6 +96,13 @@ export default function SettingsPage() {
   const [mainSmtpReplyToAddress, setMainSmtpReplyToAddress] = useState("");
   const [mainSmtpReplyToName, setMainSmtpReplyToName] = useState("");
   const [mainSmtpTestTo, setMainSmtpTestTo] = useState("");
+  const [seoProvider, setSeoProvider] = useState<"none" | "serpapi" | "google_cse">("none");
+  const [serpapiKey, setSerpapiKey] = useState("");
+  const [googleCseKey, setGoogleCseKey] = useState("");
+  const [googleCseCx, setGoogleCseCx] = useState("");
+  const [xaiApiKey, setXaiApiKey] = useState("");
+  const [xaiModel, setXaiModel] = useState("grok-3-mini");
+  const [xaiBaseUrl, setXaiBaseUrl] = useState("https://api.x.ai/v1");
 
   const vendorsPerPage = useDashboardSettings((s) => s.vendorsPerPage);
   const invoicesPerPage = useDashboardSettings((s) => s.invoicesPerPage);
@@ -204,6 +216,50 @@ export default function SettingsPage() {
     saveManagementEmailSettingsMutation.mutate({
       notify_organization_created: notifyOrganizationCreated,
       notify_user_created: notifyUserCreated,
+    });
+  };
+
+  const integrationSettingsQuery = useQuery({
+    queryKey: queryKeys.integrationSettings,
+    queryFn: fetchIntegrationSettings,
+    enabled: isAdmin,
+    staleTime: 60_000,
+  });
+
+  useEffect(() => {
+    const data = integrationSettingsQuery.data;
+    if (!data) return;
+    const provider = data.seo_provider;
+    setSeoProvider(provider === "serpapi" || provider === "google_cse" ? provider : "none");
+    setSerpapiKey("");
+    setGoogleCseKey("");
+    setGoogleCseCx(data.google_cse_cx ?? "");
+    setXaiApiKey("");
+    setXaiModel(data.xai_model || "grok-3-mini");
+    setXaiBaseUrl(data.xai_base_url || "https://api.x.ai/v1");
+  }, [integrationSettingsQuery.data]);
+
+  const saveIntegrationSettingsMutation = useMutation({
+    mutationFn: updateIntegrationSettings,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.integrationSettings });
+      setSerpapiKey("");
+      setGoogleCseKey("");
+      setXaiApiKey("");
+      toast.success("API integration settings saved");
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const handleSaveIntegrationSettings = () => {
+    saveIntegrationSettingsMutation.mutate({
+      seo_provider: seoProvider,
+      serpapi_key: serpapiKey.trim() || undefined,
+      google_cse_key: googleCseKey.trim() || undefined,
+      google_cse_cx: googleCseCx.trim() || null,
+      xai_api_key: xaiApiKey.trim() || undefined,
+      xai_model: xaiModel.trim() || null,
+      xai_base_url: xaiBaseUrl.trim() || null,
     });
   };
 
@@ -855,10 +911,15 @@ export default function SettingsPage() {
 
       <Card className="border-border/60">
         <CardHeader>
-          <CardTitle className="text-base">API</CardTitle>
-          <CardDescription>Dashboard base URL for this build.</CardDescription>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <KeyRound className="h-4 w-4" />
+            API
+          </CardTitle>
+          <CardDescription>
+            Dashboard base URL for this build, plus SerpAPI / xAI keys for Keywords and AI Assist.
+          </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-sm">
+        <CardContent className="space-y-5 text-sm">
           <div>
             <p className="text-muted-foreground">Base URL</p>
             <p className="break-all font-mono text-xs">{publicApiBaseUrl}</p>
@@ -869,6 +930,184 @@ export default function SettingsPage() {
               API documentation
             </Link>
           </Button>
+
+          <Separator />
+
+          <div>
+            <p className="font-medium text-foreground">API integrations</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              SerpAPI for keyword discovery/ranks, xAI for Security Audit AI Assist. Keys are encrypted.
+              Leave a secret blank to keep the saved value. ENV still works as fallback.
+            </p>
+          </div>
+
+          {!isAdmin ? (
+            <p className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+              Only a global admin can edit API integration keys. Ask an admin to open Settings → API and save
+              SerpAPI / xAI credentials.
+            </p>
+          ) : integrationSettingsQuery.isError ? (
+            <p className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+              Integration settings API is unavailable. Restart/rebuild the app container with the latest backend
+              code (bind mount or image rebuild).
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="seo-provider">SEO keyword provider</Label>
+                  <select
+                    id="seo-provider"
+                    className={selectClass}
+                    value={seoProvider}
+                    onChange={(e) =>
+                      setSeoProvider(e.target.value as "none" | "serpapi" | "google_cse")
+                    }
+                  >
+                    <option value="none">None</option>
+                    <option value="serpapi">SerpAPI (recommended)</option>
+                    <option value="google_cse">Google Programmable Search</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="serpapi-key">
+                    SerpAPI key
+                    {integrationSettingsQuery.data?.has_serpapi_key ? (
+                      <span className="ml-2 text-xs font-normal text-muted-foreground">
+                        saved ({integrationSettingsQuery.data.serpapi_key_source})
+                      </span>
+                    ) : null}
+                  </Label>
+                  <input
+                    id="serpapi-key"
+                    type="password"
+                    autoComplete="off"
+                    className={inputClass}
+                    placeholder={
+                      integrationSettingsQuery.data?.has_serpapi_key
+                        ? "•••••••• (leave blank to keep)"
+                        : "Enter SerpAPI key"
+                    }
+                    value={serpapiKey}
+                    onChange={(e) => setSerpapiKey(e.target.value)}
+                  />
+                  {integrationSettingsQuery.data?.has_serpapi_key ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={() =>
+                        saveIntegrationSettingsMutation.mutate({ clear_serpapi_key: true })
+                      }
+                    >
+                      Clear saved SerpAPI key
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="xai-api-key">
+                    xAI API key
+                    {integrationSettingsQuery.data?.has_xai_api_key ? (
+                      <span className="ml-2 text-xs font-normal text-muted-foreground">
+                        saved ({integrationSettingsQuery.data.xai_api_key_source})
+                      </span>
+                    ) : null}
+                  </Label>
+                  <input
+                    id="xai-api-key"
+                    type="password"
+                    autoComplete="off"
+                    className={inputClass}
+                    placeholder={
+                      integrationSettingsQuery.data?.has_xai_api_key
+                        ? "•••••••• (leave blank to keep)"
+                        : "Enter xAI API key"
+                    }
+                    value={xaiApiKey}
+                    onChange={(e) => setXaiApiKey(e.target.value)}
+                  />
+                  {integrationSettingsQuery.data?.has_xai_api_key ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={() =>
+                        saveIntegrationSettingsMutation.mutate({ clear_xai_api_key: true })
+                      }
+                    >
+                      Clear saved xAI key
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="xai-model">xAI model</Label>
+                  <input
+                    id="xai-model"
+                    className={inputClass}
+                    value={xaiModel}
+                    onChange={(e) => setXaiModel(e.target.value)}
+                    placeholder="grok-3-mini"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="xai-base-url">xAI base URL</Label>
+                  <input
+                    id="xai-base-url"
+                    className={inputClass}
+                    value={xaiBaseUrl}
+                    onChange={(e) => setXaiBaseUrl(e.target.value)}
+                    placeholder="https://api.x.ai/v1"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="google-cse-key">
+                    Google CSE key
+                    {integrationSettingsQuery.data?.has_google_cse_key ? (
+                      <span className="ml-2 text-xs font-normal text-muted-foreground">saved</span>
+                    ) : null}
+                  </Label>
+                  <input
+                    id="google-cse-key"
+                    type="password"
+                    autoComplete="off"
+                    className={inputClass}
+                    placeholder={
+                      integrationSettingsQuery.data?.has_google_cse_key
+                        ? "•••••••• (leave blank to keep)"
+                        : "Optional CSE API key"
+                    }
+                    value={googleCseKey}
+                    onChange={(e) => setGoogleCseKey(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="google-cse-cx">Google CSE CX</Label>
+                  <input
+                    id="google-cse-cx"
+                    className={inputClass}
+                    value={googleCseCx}
+                    onChange={(e) => setGoogleCseCx(e.target.value)}
+                    placeholder="Programmable Search engine ID"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  onClick={handleSaveIntegrationSettings}
+                  disabled={
+                    saveIntegrationSettingsMutation.isPending || integrationSettingsQuery.isLoading
+                  }
+                >
+                  {saveIntegrationSettingsMutation.isPending
+                    ? "Saving..."
+                    : "Save API integrations"}
+                </Button>
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

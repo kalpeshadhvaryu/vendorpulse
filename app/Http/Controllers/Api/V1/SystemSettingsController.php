@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\SystemSetting;
+use App\Services\Integrations\IntegrationSettingsService;
 use App\Support\ApiResponse;
 use Illuminate\Encryption\MissingAppKeyException;
 use Illuminate\Database\QueryException;
@@ -11,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -18,6 +20,8 @@ class SystemSettingsController extends BaseApiController
 {
     private const MANAGEMENT_EMAIL_SETTINGS_KEY = 'management_email_notifications';
     private const MAIN_SMTP_SETTINGS_KEY = 'main_smtp_settings';
+
+    public function __construct(private readonly IntegrationSettingsService $integrations) {}
 
     /**
      * @return array{notify_organization_created: bool, notify_user_created: bool}
@@ -99,6 +103,52 @@ class SystemSettingsController extends BaseApiController
         }
 
         return ApiResponse::success($this->sanitizeMainSmtpSettings($this->mainSmtpSettingsRaw()));
+    }
+
+    public function showIntegrationSettings(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || ! $user->isAdmin()) {
+            return ApiResponse::error('Only admins can manage system settings.', Response::HTTP_FORBIDDEN);
+        }
+
+        return ApiResponse::success($this->integrations->present());
+    }
+
+    public function updateIntegrationSettings(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || ! $user->isAdmin()) {
+            return ApiResponse::error('Only admins can manage system settings.', Response::HTTP_FORBIDDEN);
+        }
+
+        if (! $this->hasSystemSettingsTable()) {
+            return ApiResponse::error('System settings storage is not ready. Run migrations first.', Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+
+        $validated = $request->validate([
+            'seo_provider' => ['sometimes', 'string', Rule::in(['none', 'serpapi', 'google_cse'])],
+            'serpapi_key' => ['sometimes', 'nullable', 'string', 'max:512'],
+            'clear_serpapi_key' => ['sometimes', 'boolean'],
+            'google_cse_key' => ['sometimes', 'nullable', 'string', 'max:512'],
+            'clear_google_cse_key' => ['sometimes', 'boolean'],
+            'google_cse_cx' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'xai_api_key' => ['sometimes', 'nullable', 'string', 'max:512'],
+            'clear_xai_api_key' => ['sometimes', 'boolean'],
+            'xai_model' => ['sometimes', 'nullable', 'string', 'max:128'],
+            'xai_base_url' => ['sometimes', 'nullable', 'string', 'max:255'],
+        ]);
+
+        try {
+            $presented = $this->integrations->update($validated);
+        } catch (MissingAppKeyException) {
+            return ApiResponse::error(
+                'APP_KEY is missing on the server. Configure APP_KEY before saving API keys.',
+                Response::HTTP_SERVICE_UNAVAILABLE
+            );
+        }
+
+        return ApiResponse::success($presented, 'API integration settings saved.');
     }
 
     public function startupHealth(Request $request): JsonResponse

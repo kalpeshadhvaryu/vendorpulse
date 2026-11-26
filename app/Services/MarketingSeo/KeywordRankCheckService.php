@@ -4,6 +4,7 @@ namespace App\Services\MarketingSeo;
 
 use App\Models\SeoKeyword;
 use App\Models\SeoKeywordCheck;
+use App\Services\Integrations\IntegrationSettingsService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -11,21 +12,23 @@ use RuntimeException;
 
 class KeywordRankCheckService
 {
+    public function __construct(private readonly IntegrationSettingsService $integrations) {}
+
     public function isProviderConfigured(): bool
     {
-        $provider = strtolower((string) config('seo-keywords.provider', 'none'));
+        $provider = $this->providerName();
 
         return match ($provider) {
-            'serpapi' => trim((string) config('seo-keywords.serpapi.key')) !== '',
-            'google_cse' => trim((string) config('seo-keywords.google_cse.key')) !== ''
-                && trim((string) config('seo-keywords.google_cse.cx')) !== '',
+            'serpapi' => $this->integrations->serpapiKey() !== '',
+            'google_cse' => $this->integrations->googleCseKey() !== ''
+                && $this->integrations->googleCseCx() !== '',
             default => false,
         };
     }
 
     public function providerName(): string
     {
-        return strtolower((string) config('seo-keywords.provider', 'none'));
+        return $this->integrations->seoProvider();
     }
 
     /**
@@ -44,8 +47,8 @@ class KeywordRankCheckService
         try {
             if (! $this->isProviderConfigured()) {
                 throw new RuntimeException(
-                    'No rank provider is configured. Set SEO_KEYWORDS_PROVIDER=serpapi (with SERPAPI_KEY) '
-                    .'or SEO_KEYWORDS_PROVIDER=google_cse (with GOOGLE_CSE_API_KEY and GOOGLE_CSE_CX).'
+                    'No rank provider is configured. Open Settings → API integrations and set SerpAPI '
+                    .'(or Google CSE), or set SEO_KEYWORDS_PROVIDER / SERPAPI_KEY in the environment.'
                 );
             }
 
@@ -121,7 +124,7 @@ class KeywordRankCheckService
      */
     private function checkViaSerpApi(SeoKeyword $keyword): array
     {
-        $key = (string) config('seo-keywords.serpapi.key');
+        $key = $this->integrations->serpapiKey();
         $endpoint = (string) config('seo-keywords.serpapi.endpoint');
         $timeout = (int) config('seo-keywords.http_timeout_seconds', 20);
 
@@ -172,8 +175,8 @@ class KeywordRankCheckService
      */
     private function checkViaGoogleCse(SeoKeyword $keyword): array
     {
-        $key = (string) config('seo-keywords.google_cse.key');
-        $cx = (string) config('seo-keywords.google_cse.cx');
+        $key = $this->integrations->googleCseKey();
+        $cx = $this->integrations->googleCseCx();
         $endpoint = (string) config('seo-keywords.google_cse.endpoint');
         $timeout = (int) config('seo-keywords.http_timeout_seconds', 20);
 

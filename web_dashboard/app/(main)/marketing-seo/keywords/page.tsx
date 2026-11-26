@@ -14,9 +14,12 @@ import {
   checkSeoKeyword,
   createSeoKeyword,
   deleteSeoKeyword,
+  discoverSeoKeywords,
   fetchSeoKeyword,
   fetchSeoKeywords,
+  importSeoKeywords,
   updateSeoKeyword,
+  type KeywordDiscoveryCandidate,
 } from "@/lib/api/marketing-seo";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { SeoKeyword, SeoKeywordPriority, SeoKeywordStatus } from "@/lib/api/types";
@@ -72,6 +75,12 @@ export default function KeywordsPage() {
   const [country, setCountry] = useState("in");
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
 
+  const [discoverTarget, setDiscoverTarget] = useState("");
+  const [discoverSeeds, setDiscoverSeeds] = useState("");
+  const [candidates, setCandidates] = useState<KeywordDiscoveryCandidate[]>([]);
+  const [discoverNote, setDiscoverNote] = useState<string | null>(null);
+  const [selectedPhrases, setSelectedPhrases] = useState<Record<string, boolean>>({});
+
   const listParams = useMemo(
     () => ({
       q: q.trim() || undefined,
@@ -104,6 +113,39 @@ export default function KeywordsPage() {
       setPhrase("");
       setTargetUrl("");
       void queryClient.invalidateQueries({ queryKey: ["seo-keywords"] });
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const discoverMutation = useMutation({
+    mutationFn: discoverSeoKeywords,
+    onSuccess: (data) => {
+      setCandidates(data.candidates);
+      setDiscoverNote(data.note);
+      const next: Record<string, boolean> = {};
+      data.candidates.forEach((c) => {
+        if (c.ranking && !c.already_tracked) next[c.phrase] = true;
+      });
+      setSelectedPhrases(next);
+      if (data.target_url && !targetUrl.trim()) setTargetUrl(data.target_url);
+      toast.success(`Found ${data.candidates.length} keyword candidates`);
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const importMutation = useMutation({
+    mutationFn: importSeoKeywords,
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ["seo-keywords"] });
+      toast.success(`Imported ${data.created_count}, skipped ${data.skipped_count}`);
+      setSelectedPhrases({});
+      setCandidates((prev) =>
+        prev.map((c) =>
+          data.created.some((k) => k.phrase.toLowerCase() === c.phrase.toLowerCase())
+            ? { ...c, already_tracked: true }
+            : c,
+        ),
+      );
     },
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
@@ -181,15 +223,148 @@ export default function KeywordsPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Rank provider not configured</CardTitle>
             <CardDescription>
-              You can add and manage keywords now. To run live Google checks, set{" "}
-              <code className="rounded bg-muted px-1">SEO_KEYWORDS_PROVIDER=serpapi</code> with{" "}
-              <code className="rounded bg-muted px-1">SERPAPI_KEY</code>, or use{" "}
-              <code className="rounded bg-muted px-1">google_cse</code> with a Programmable Search key.
-              Current provider: <strong>{provider}</strong>.
+              You can add and manage keywords now. For live Google checks / discovery, open{" "}
+              <strong>Settings → API integrations</strong> and set SerpAPI (or Google CSE). Current
+              provider: <strong>{provider}</strong>.
             </CardDescription>
           </CardHeader>
         </Card>
       ) : null}
+
+      <Card className="border-border/60">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5" />
+            Discover ranking keywords
+          </CardTitle>
+          <CardDescription>
+            Pull Google-related candidates for your domain, probe which currently rank, then select which to keep
+            alongside your existing list. Requires SerpAPI.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <form
+            className="grid gap-3 md:grid-cols-[1.4fr_1fr_100px_120px_auto]"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!discoverTarget.trim()) return;
+              discoverMutation.mutate({
+                target: discoverTarget.trim(),
+                country,
+                language: "en",
+                device,
+                seeds: discoverSeeds
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+                verify_ranking: true,
+              });
+            }}
+          >
+            <Input
+              placeholder="Domain or URL (e.g. veravalonline.com)"
+              value={discoverTarget}
+              onChange={(e) => setDiscoverTarget(e.target.value)}
+            />
+            <Input
+              placeholder="Optional seeds (comma separated)"
+              value={discoverSeeds}
+              onChange={(e) => setDiscoverSeeds(e.target.value)}
+            />
+            <Input placeholder="Country" value={country} onChange={(e) => setCountry(e.target.value)} maxLength={2} />
+            <select
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              value={device}
+              onChange={(e) => setDevice(e.target.value as "desktop" | "mobile")}
+            >
+              <option value="desktop">Desktop</option>
+              <option value="mobile">Mobile</option>
+            </select>
+            <Button type="submit" disabled={discoverMutation.isPending || !discoverTarget.trim()}>
+              {discoverMutation.isPending ? "Discovering..." : "Discover"}
+            </Button>
+          </form>
+
+          {candidates.length > 0 ? (
+            <div className="space-y-3 rounded-lg border border-border/60 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-muted-foreground">
+                  {candidates.filter((c) => c.ranking).length} ranking · {candidates.length} candidates
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    importMutation.isPending ||
+                    Object.values(selectedPhrases).every((v) => !v)
+                  }
+                  onClick={() => {
+                    const phrases = Object.entries(selectedPhrases)
+                      .filter(([, on]) => on)
+                      .map(([p]) => p);
+                    if (phrases.length === 0) return;
+                    importMutation.mutate({
+                      phrases,
+                      target_url: targetUrl.trim() || discoverTarget.trim() || null,
+                      country,
+                      language: "en",
+                      device,
+                      priority: newPriority,
+                    });
+                  }}
+                >
+                  {importMutation.isPending ? "Importing..." : "Keep selected"}
+                </Button>
+              </div>
+              <div className="max-h-72 overflow-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th className="py-2 pr-2">Keep</th>
+                      <th className="py-2 pr-2">Phrase</th>
+                      <th className="py-2 pr-2">Rank</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {candidates.map((c) => (
+                      <tr key={c.phrase} className="border-t border-border/60">
+                        <td className="py-2 pr-2">
+                          <input
+                            type="checkbox"
+                            disabled={c.already_tracked}
+                            checked={Boolean(selectedPhrases[c.phrase])}
+                            onChange={(e) =>
+                              setSelectedPhrases((prev) => ({ ...prev, [c.phrase]: e.target.checked }))
+                            }
+                          />
+                        </td>
+                        <td className="py-2 pr-2">
+                          <div className="font-medium">{c.phrase}</div>
+                          <div className="text-xs text-muted-foreground">{c.source}</div>
+                        </td>
+                        <td className="py-2 pr-2 tabular-nums">
+                          {c.ranking ? positionLabel(c.google_position) : "—"}
+                        </td>
+                        <td className="py-2">
+                          {c.already_tracked ? (
+                            <Badge variant="secondary">Tracked</Badge>
+                          ) : c.ranking ? (
+                            <Badge variant="success">Ranking</Badge>
+                          ) : (
+                            <Badge variant="outline">Candidate</Badge>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {discoverNote ? <p className="text-xs text-muted-foreground">{discoverNote}</p> : null}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <Card className="border-border/60">
         <CardHeader>

@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, Download, LockKeyhole, ShieldAlert } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Download, LockKeyhole, Sparkles, ShieldAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { askAiFindingAssist, fetchAiAssistStatus } from "@/lib/api/ai-assist";
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { runSecurityAudit } from "@/lib/api/vapt-web-health";
 import type { SecurityAuditFinding, SecurityAuditReport } from "@/lib/api/types";
@@ -29,6 +30,14 @@ export default function SecurityAuditPage() {
   const [authorized, setAuthorized] = useState(false);
   const [report, setReport] = useState<SecurityAuditReport | null>(null);
   const [filter, setFilter] = useState<"all" | "fail" | "warning" | "pass">("all");
+  const [activeFinding, setActiveFinding] = useState<SecurityAuditFinding | null>(null);
+  const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
+
+  const aiStatusQuery = useQuery({
+    queryKey: ["ai-assist-status"],
+    queryFn: fetchAiAssistStatus,
+    staleTime: 60_000,
+  });
 
   const mutation = useMutation({
     mutationFn: runSecurityAudit,
@@ -39,9 +48,33 @@ export default function SecurityAuditPage() {
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
 
+  const aiMutation = useMutation({
+    mutationFn: askAiFindingAssist,
+    onSuccess: (data) => {
+      setAiSuggestion(data.suggestion);
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
   const findings = (report?.findings ?? []).filter((item) =>
     filter === "all" ? true : item.status === filter,
   );
+
+  function openAiAssist(item: SecurityAuditFinding) {
+    setActiveFinding(item);
+    setAiSuggestion(null);
+    aiMutation.mutate({
+      source: "security-audit",
+      target: report?.final_url || report?.target_url || targetUrl,
+      title: item.title,
+      status: item.status,
+      severity: item.severity,
+      category: item.category,
+      explanation: item.explanation,
+      suggestion: item.suggestion,
+      evidence: item.evidence ?? null,
+    });
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
@@ -67,7 +100,10 @@ export default function SecurityAuditPage() {
           </CardTitle>
           <CardDescription>
             Standard maps configuration and surfaces. Deep adds safe reflected-XSS / SQL-error probes (no
-            destructive payloads).
+            destructive payloads). Click a finding to open AI Assist for fix guidance.
+            {aiStatusQuery.data && !aiStatusQuery.data.configured
+              ? " Add an xAI key in Settings → API integrations to enable AI Assist."
+              : ""}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -203,7 +239,7 @@ export default function SecurityAuditPage() {
                 Category coverage
               </CardTitle>
               <CardDescription>
-                Mapped to common VAPT themes: misconfiguration, auth/session, CSRF, exposure, injection,
+                Mapped to common themes: misconfiguration, auth/session, CSRF, exposure, injection,
                 XSS surface.
               </CardDescription>
             </CardHeader>
@@ -231,36 +267,106 @@ export default function SecurityAuditPage() {
             </CardContent>
           </Card>
 
-          <Card className="border-border/60">
-            <CardHeader>
-              <CardTitle className="text-base">Findings</CardTitle>
-              <CardDescription>
-                {findings.length} shown · target {report.final_url || report.target_url}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {findings.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No findings for this filter.</p>
-              ) : (
-                findings.map((item: SecurityAuditFinding, idx) => (
-                  <div key={`${item.title}-${idx}`} className="rounded-lg border border-border/60 p-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {statusBadge(item.status)}
-                      <Badge variant="outline">{item.severity}</Badge>
-                      <span className="text-xs capitalize text-muted-foreground">
-                        {categoryLabel(item.category)}
-                      </span>
-                    </div>
-                    <p className="mt-2 font-medium">{item.title}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">{item.explanation}</p>
-                    <p className="mt-2 text-sm">
-                      <span className="font-medium">Suggestion:</span> {item.suggestion}
-                    </p>
+          <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+            <Card className="border-border/60">
+              <CardHeader>
+                <CardTitle className="text-base">Findings</CardTitle>
+                <CardDescription>
+                  {findings.length} shown · click a finding for AI Assist · target{" "}
+                  {report.final_url || report.target_url}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {findings.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No findings for this filter.</p>
+                ) : (
+                  findings.map((item: SecurityAuditFinding, idx) => (
+                    <button
+                      key={`${item.title}-${idx}`}
+                      type="button"
+                      className="w-full rounded-lg border border-border/60 p-3 text-left transition hover:bg-muted/40"
+                      onClick={() => openAiAssist(item)}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        {statusBadge(item.status)}
+                        <Badge variant="outline">{item.severity}</Badge>
+                        <span className="text-xs capitalize text-muted-foreground">
+                          {categoryLabel(item.category)}
+                        </span>
+                        <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          AI Assist
+                        </span>
+                      </div>
+                      <p className="mt-2 font-medium">{item.title}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">{item.explanation}</p>
+                      <p className="mt-2 text-sm">
+                        <span className="font-medium">Suggestion:</span> {item.suggestion}
+                      </p>
+                    </button>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="border-border/60 lg:sticky lg:top-4 lg:self-start">
+              <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Sparkles className="h-4 w-4" />
+                    AI Assist
+                  </CardTitle>
+                  <CardDescription>
+                    {activeFinding
+                      ? activeFinding.title
+                      : "Select a finding to get xAI fix guidance."}
+                  </CardDescription>
+                </div>
+                {activeFinding ? (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => {
+                      setActiveFinding(null);
+                      setAiSuggestion(null);
+                    }}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                ) : null}
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {!aiStatusQuery.data?.configured ? (
+                  <p className="text-sm text-muted-foreground">
+                    Configure xAI in <code className="rounded bg-muted px-1">Settings → API integrations</code>{" "}
+                    to enable suggestions.
+                  </p>
+                ) : null}
+                {aiMutation.isPending ? (
+                  <p className="text-sm text-muted-foreground">Asking xAI for a fix plan…</p>
+                ) : null}
+                {aiSuggestion ? (
+                  <div className="whitespace-pre-wrap rounded-lg border border-border/60 bg-muted/20 p-3 text-sm leading-relaxed">
+                    {aiSuggestion}
                   </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+                ) : activeFinding && !aiMutation.isPending ? (
+                  <p className="text-sm text-muted-foreground">No suggestion yet.</p>
+                ) : null}
+                {activeFinding ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={aiMutation.isPending || !aiStatusQuery.data?.configured}
+                    onClick={() => openAiAssist(activeFinding)}
+                  >
+                    Regenerate
+                  </Button>
+                ) : null}
+              </CardContent>
+            </Card>
+          </div>
 
           {report.scope_note ? (
             <p className="text-xs text-muted-foreground">{report.scope_note}</p>
