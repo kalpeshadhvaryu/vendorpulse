@@ -118,7 +118,11 @@ Route::prefix('v1')->group(function (): void {
             Route::get('experience-monitoring-tests/{experience_monitoring_test}/report.pdf', [ReportPdfController::class, 'vapt'])
                 ->whereUuid('experience_monitoring_test');
             Route::get('experience-monitoring-tests/{experience_monitoring_test}/screenshots', [ExperienceMonitoringController::class, 'screenshots']);
+            Route::get('experience-monitoring-tests/{experience_monitoring_test}/history/flush-preview', [ExperienceMonitoringController::class, 'previewHistoryFlush']);
+            Route::post('experience-monitoring-tests/{experience_monitoring_test}/history/flush', [ExperienceMonitoringController::class, 'flushHistory']);
             Route::post('experience-monitoring-tests/{experience_monitoring_test}/trigger', [ExperienceMonitoringController::class, 'trigger']);
+            Route::get('experience-monitoring/history/flush-preview', [ExperienceMonitoringController::class, 'previewOrganizationHistoryFlush']);
+            Route::post('experience-monitoring/history/flush', [ExperienceMonitoringController::class, 'flushOrganizationHistory']);
             Route::apiResource('experience-monitoring-tests', ExperienceMonitoringController::class);
 
             Route::post('reports/pdf/{type}', [ReportPdfController::class, 'store'])

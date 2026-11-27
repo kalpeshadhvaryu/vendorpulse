@@ -13,12 +13,14 @@ import {
 import { getApiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { ExperienceMonitoringTest } from "@/lib/api/types";
+import { ExperienceHistoryFlushSheet } from "@/components/monitoring/experience-history-flush-sheet";
 import { ExperienceMonitoringUpsertSheet } from "@/components/monitoring/experience-monitoring-upsert-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useAuthStore } from "@/stores/auth-store";
 
 function statusVariant(status: string | null): "success" | "warning" | "destructive" | "secondary" {
   const value = (status ?? "").toLowerCase();
@@ -30,9 +32,13 @@ function statusVariant(status: string | null): "success" | "warning" | "destruct
 
 export default function ExperienceMonitoringPage() {
   const queryClient = useQueryClient();
+  const organizationId = useAuthStore((s) => s.organizationId);
   const [search, setSearch] = useState("");
   const [upsertOpen, setUpsertOpen] = useState(false);
   const [editing, setEditing] = useState<ExperienceMonitoringTest | null>(null);
+  const [flushOpen, setFlushOpen] = useState(false);
+  const [flushTest, setFlushTest] = useState<ExperienceMonitoringTest | null>(null);
+  const [flushDefaultScope, setFlushDefaultScope] = useState<"test" | "organization">("organization");
 
   const params = useMemo(() => ({ per_page: "50", search }), [search]);
   const testsQuery = useExperienceMonitoringTests(params);
@@ -64,16 +70,35 @@ export default function ExperienceMonitoringPage() {
             Browser-based login and dashboard experience checks with queued execution.
           </p>
         </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditing(null);
-            setUpsertOpen(true);
-          }}
-        >
-          <Plus className="h-4 w-4" />
-          Create Test
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!organizationId}
+            title={
+              organizationId
+                ? "Clear experience run history and screenshots for this organization"
+                : "Select an organization first"
+            }
+            onClick={() => {
+              setFlushTest(null);
+              setFlushDefaultScope("organization");
+              setFlushOpen(true);
+            }}
+          >
+            Clear history
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setUpsertOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            Create Test
+          </Button>
+        </div>
       </div>
 
       <Card className="border-border/60">
@@ -171,9 +196,22 @@ export default function ExperienceMonitoringPage() {
                         </Button>
                         <Button
                           type="button"
+                          size="sm"
+                          variant="outline"
+                          title="Clear run history and screenshots"
+                          onClick={() => {
+                            setFlushTest(test);
+                            setFlushDefaultScope("test");
+                            setFlushOpen(true);
+                          }}
+                        >
+                          Clear history
+                        </Button>
+                        <Button
+                          type="button"
                           size="icon"
                           variant="outline"
-                          title="Delete"
+                          title="Delete test"
                           onClick={() => {
                             deleteMutation.mutate(test.id);
                           }}
@@ -194,6 +232,16 @@ export default function ExperienceMonitoringPage() {
       </Card>
 
       <ExperienceMonitoringUpsertSheet open={upsertOpen} onOpenChange={setUpsertOpen} test={editing} />
+
+      <ExperienceHistoryFlushSheet
+        test={flushTest}
+        open={flushOpen}
+        defaultScope={flushDefaultScope}
+        onOpenChange={(open) => {
+          setFlushOpen(open);
+          if (!open) setFlushTest(null);
+        }}
+      />
     </div>
   );
 }

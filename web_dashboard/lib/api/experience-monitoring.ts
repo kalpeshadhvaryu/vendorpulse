@@ -152,3 +152,58 @@ export async function fetchExperienceMonitoringReport(
 export function screenshotFileUrl(screenshotId: string): string {
   return `/api/v1/experience-monitoring-screenshots/${screenshotId}/file`;
 }
+
+export type ExperienceHistoryFlushPreview = {
+  scope: "test" | "organization";
+  organization_id: string;
+  test_id: string | null;
+  test_name: string | null;
+  total_runs: number;
+  will_delete_runs: number;
+  will_keep_runs: number;
+  total_screenshots: number;
+  will_delete_screenshots: number;
+  will_delete_screenshot_bytes: number;
+  older_than_days: number | null;
+  cutoff_at: string | null;
+  oldest_at: string | null;
+  newest_at: string | null;
+};
+
+export type ExperienceHistoryFlushResult = {
+  deleted_runs: number;
+  deleted_screenshots: number;
+  deleted_screenshot_bytes: number;
+  preview: ExperienceHistoryFlushPreview;
+};
+
+export async function previewExperienceHistoryFlush(params: {
+  testId?: string | null;
+  olderThanDays?: number | null;
+}): Promise<ExperienceHistoryFlushPreview> {
+  const search = new URLSearchParams();
+  if (params.olderThanDays != null) {
+    search.set("older_than_days", String(params.olderThanDays));
+  }
+  const qs = search.toString();
+  const path = params.testId
+    ? `/experience-monitoring-tests/${params.testId}/history/flush-preview`
+    : `/experience-monitoring/history/flush-preview`;
+  const { data } = await api.get<ApiSuccessResponse<ExperienceHistoryFlushPreview>>(
+    `${path}${qs ? `?${qs}` : ""}`,
+  );
+  return data.data;
+}
+
+export async function flushExperienceHistory(params: {
+  testId?: string | null;
+  olderThanDays?: number | null;
+}): Promise<ExperienceHistoryFlushResult> {
+  const body: { confirm: boolean; older_than_days?: number | null } = { confirm: true };
+  body.older_than_days = params.olderThanDays ?? null;
+  const path = params.testId
+    ? `/experience-monitoring-tests/${params.testId}/history/flush`
+    : `/experience-monitoring/history/flush`;
+  const { data } = await api.post<ApiSuccessResponse<ExperienceHistoryFlushResult>>(path, body);
+  return data.data;
+}

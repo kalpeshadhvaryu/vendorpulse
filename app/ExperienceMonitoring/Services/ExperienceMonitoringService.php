@@ -2,6 +2,8 @@
 
 namespace App\ExperienceMonitoring\Services;
 
+use App\Models\ExperienceMonitoringRun;
+use App\Models\ExperienceMonitoringScreenshot;
 use App\Models\ExperienceMonitoringTest;
 use App\Models\User;
 use App\Models\WebsiteSpeedtestRun;
@@ -10,6 +12,7 @@ use App\Support\Organization\CurrentOrganization;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class ExperienceMonitoringService
@@ -52,7 +55,224 @@ class ExperienceMonitoringService
 
     public function deleteTest(ExperienceMonitoringTest $test): bool
     {
+        // Remove screenshot files before DB cascade so disk does not keep orphans.
+        $this->deleteScreenshotFilesForRuns(
+            ExperienceMonitoringRun::query()
+                ->where('experience_monitoring_test_id', $test->id)
+                ->pluck('id')
+                ->all()
+        );
+
         return $this->repository->deleteTest($test);
+    }
+
+    /**
+     * Preview how much experience-monitoring history (runs + screenshots) would be removed.
+     *
+     * @return array{
+     *   scope: string,
+     *   organization_id: string,
+     *   test_id: ?string,
+     *   test_name: ?string,
+     *   total_runs: int,
+     *   will_delete_runs: int,
+     *   will_keep_runs: int,
+     *   total_screenshots: int,
+     *   will_delete_screenshots: int,
+     *   will_delete_screenshot_bytes: int,
+     *   older_than_days: ?int,
+     *   cutoff_at: ?string,
+     *   oldest_at: ?string,
+     *   newest_at: ?string
+     * }
+     */
+    public function previewHistoryFlush(?ExperienceMonitoringTest $test, ?int $olderThanDays): array
+    {
+        [$organizationId, $runsQuery] = $this->historyFlushRunsQuery($test);
+        $totalRuns = (clone $runsQuery)->count();
+        $oldest = (clone $runsQuery)->min('created_at');
+        $newest = (clone $runsQuery)->max('created_at');
+
+        $deleteRunsQuery = clone $runsQuery;
+        $cutoff = null;
+        if ($olderThanDays !== null) {
+            if ($olderThanDays < 1) {
+                throw ValidationException::withMessages([
+                    'older_than_days' => 'older_than_days must be at least 1, or omitted to clear all history.',
+                ]);
+            }
+            $cutoff = now()->subDays($olderThanDays);
+            $deleteRunsQuery->where('created_at', '<', $cutoff);
+        }
+
+        $willDeleteRuns = (clone $deleteRunsQuery)->count();
+        $runIdsSub = (clone $deleteRunsQuery)->select('id');
+
+        $screenshotsQuery = ExperienceMonitoringScreenshot::query()
+            ->whereIn('experience_monitoring_run_id', $runIdsSub);
+
+        $willDeleteScreenshots = (clone $screenshotsQuery)->count();
+        $willDeleteBytes = (int) ((clone $screenshotsQuery)->sum('size_bytes') ?: 0);
+
+        $totalScreenshots = ExperienceMonitoringScreenshot::query()
+            ->whereIn('experience_monitoring_run_id', (clone $runsQuery)->select('id'))
+            ->count();
+
+        return [
+            'scope' => $test ? 'test' : 'organization',
+            'organization_id' => $organizationId,
+            'test_id' => $test?->id,
+            'test_name' => $test?->name,
+            'total_runs' => $totalRuns,
+            'will_delete_runs' => $willDeleteRuns,
+            'will_keep_runs' => max(0, $totalRuns - $willDeleteRuns),
+            'total_screenshots' => $totalScreenshots,
+            'will_delete_screenshots' => $willDeleteScreenshots,
+            'will_delete_screenshot_bytes' => $willDeleteBytes,
+            'older_than_days' => $olderThanDays,
+            'cutoff_at' => $cutoff?->toIso8601String(),
+            'oldest_at' => $oldest ? Carbon::parse($oldest)->toIso8601String() : null,
+            'newest_at' => $newest ? Carbon::parse($newest)->toIso8601String() : null,
+        ];
+    }
+
+    /**
+     * Delete experience-monitoring runs (and screenshot files) for one test or the active organization.
+     *
+     * @return array{deleted_runs: int, deleted_screenshots: int, deleted_screenshot_bytes: int, preview: array<string, mixed>}
+     */
+    public function flushHistory(?ExperienceMonitoringTest $test, ?int $olderThanDays, int $chunk = 100): array
+    {
+        $preview = $this->previewHistoryFlush($test, $olderThanDays);
+        if ($preview['will_delete_runs'] === 0) {
+            return [
+                'deleted_runs' => 0,
+                'deleted_screenshots' => 0,
+                'deleted_screenshot_bytes' => 0,
+                'preview' => $preview,
+            ];
+        }
+
+        [, $runsQuery] = $this->historyFlushRunsQuery($test);
+        if ($olderThanDays !== null) {
+            $runsQuery->where('created_at', '<', now()->subDays($olderThanDays));
+        }
+
+        $chunk = max(1, $chunk);
+        $deletedRuns = 0;
+        $deletedScreenshots = 0;
+        $deletedBytes = 0;
+
+        while (true) {
+            $runIds = (clone $runsQuery)
+                ->orderBy('created_at')
+                ->limit($chunk)
+                ->pluck('id')
+                ->all();
+
+            if ($runIds === []) {
+                break;
+            }
+
+            $shotStats = ExperienceMonitoringScreenshot::query()
+                ->whereIn('experience_monitoring_run_id', $runIds)
+                ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(size_bytes), 0) as bytes')
+                ->first();
+
+            $this->deleteScreenshotFilesForRuns($runIds);
+
+            $deletedScreenshots += (int) ($shotStats->cnt ?? 0);
+            $deletedBytes += (int) ($shotStats->bytes ?? 0);
+            $deletedRuns += ExperienceMonitoringRun::query()->whereIn('id', $runIds)->delete();
+        }
+
+        $previewAfter = $this->previewHistoryFlush($test, $olderThanDays);
+        $preview['will_delete_runs'] = 0;
+        $preview['will_delete_screenshots'] = 0;
+        $preview['will_delete_screenshot_bytes'] = 0;
+        $preview['will_keep_runs'] = $previewAfter['total_runs'];
+        $preview['total_runs'] = $previewAfter['total_runs'];
+        $preview['total_screenshots'] = $previewAfter['total_screenshots'];
+        $preview['oldest_at'] = $previewAfter['oldest_at'];
+        $preview['newest_at'] = $previewAfter['newest_at'];
+
+        return [
+            'deleted_runs' => $deletedRuns,
+            'deleted_screenshots' => $deletedScreenshots,
+            'deleted_screenshot_bytes' => $deletedBytes,
+            'preview' => $preview,
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: \Illuminate\Database\Eloquent\Builder<\App\Models\ExperienceMonitoringRun>}
+     */
+    private function historyFlushRunsQuery(?ExperienceMonitoringTest $test): array
+    {
+        if ($test) {
+            return [
+                (string) $test->organization_id,
+                ExperienceMonitoringRun::query()->where('experience_monitoring_test_id', $test->id),
+            ];
+        }
+
+        $organizationId = $this->currentOrganization->id();
+        if (! $organizationId) {
+            throw ValidationException::withMessages([
+                'organization' => 'Select an organization first to clear organization-wide experience history.',
+            ]);
+        }
+
+        return [
+            (string) $organizationId,
+            ExperienceMonitoringRun::query()->where('organization_id', $organizationId),
+        ];
+    }
+
+    /**
+     * @param  list<string>  $runIds
+     */
+    private function deleteScreenshotFilesForRuns(array $runIds): void
+    {
+        if ($runIds === []) {
+            return;
+        }
+
+        $disk = Storage::disk((string) config('experience-monitoring.screenshots_disk', 'local'));
+        $paths = [];
+
+        $shotPaths = ExperienceMonitoringScreenshot::query()
+            ->whereIn('experience_monitoring_run_id', $runIds)
+            ->pluck('path')
+            ->all();
+
+        foreach ($shotPaths as $path) {
+            if (is_string($path) && trim($path) !== '') {
+                $paths[] = trim($path);
+            }
+        }
+
+        $runPaths = ExperienceMonitoringRun::query()
+            ->whereIn('id', $runIds)
+            ->whereNotNull('screenshot_path')
+            ->pluck('screenshot_path')
+            ->all();
+
+        foreach ($runPaths as $path) {
+            if (is_string($path) && trim($path) !== '') {
+                $paths[] = trim($path);
+            }
+        }
+
+        foreach (array_unique($paths) as $path) {
+            try {
+                if ($disk->exists($path)) {
+                    $disk->delete($path);
+                }
+            } catch (\Throwable) {
+                // Continue deleting remaining files/rows.
+            }
+        }
     }
 
     public function paginateRuns(ExperienceMonitoringTest $test, int $perPage = 20, array $filters = []): LengthAwarePaginator

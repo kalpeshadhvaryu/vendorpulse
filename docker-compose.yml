@@ -11,7 +11,9 @@
 #   docker compose -f docker-compose.yml -f docker-compose.bind.yml exec app composer install
 #
 # Local dev without mounting: `docker compose up -d` then `php artisan serve` with
-# DB_HOST=127.0.0.1 DB_PORT=54321, REDIS_HOST=127.0.0.1 REDIS_PORT=63791.
+# DB_HOST=127.0.0.1 DB_PORT=<POSTGRES_PUBLISH_PORT>, REDIS_HOST=127.0.0.1 REDIS_PORT=63791.
+# Override host Postgres publish port in local .env only (gitignored), e.g. POSTGRES_PUBLISH_PORT=15432
+# when Windows/Hyper-V blocks the default 54321 — does not affect containers or production.
 #
 # Long-running processes in this stack: `app` (HTTP), `horizon` (queues), `scheduler` (Laravel schedule).
 # The scheduler runs `php artisan schedule:work` so `routes/console.php` tasks fire (site monitoring, mail polls, etc.).
@@ -24,7 +26,7 @@ services:
       POSTGRES_USER: vendorpulse
       POSTGRES_PASSWORD: vendorpulse
     ports:
-      - "54321:5432"
+      - "${POSTGRES_PUBLISH_PORT:-54321}:5432"
     volumes:
       - vendorpulse_pg:/var/lib/postgresql/data
     healthcheck:

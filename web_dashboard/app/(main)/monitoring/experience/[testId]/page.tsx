@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ExperienceMonitoringRun, ExperienceMonitoringTechnicalReport } from "@/lib/api/types";
+import { ExperienceHistoryFlushSheet } from "@/components/monitoring/experience-history-flush-sheet";
 import { useAuthStore } from "@/stores/auth-store";
 
 type BrowserLogEntry = {
@@ -235,6 +236,7 @@ export default function ExperienceMonitoringDetailPage() {
   const [to, setTo] = useState(defaultTo.toISOString().slice(0, 16));
   const [activeTab, setActiveTab] = useState("history");
   const [selectedRun, setSelectedRun] = useState<ExperienceMonitoringRun | null>(null);
+  const [flushOpen, setFlushOpen] = useState(false);
 
   const token = useAuthStore((state) => state.token);
   const organizationId = useAuthStore((state) => state.organizationId);
@@ -261,15 +263,25 @@ export default function ExperienceMonitoringDetailPage() {
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6">
-      <div>
-        <Button variant="ghost" size="sm" className="-ml-2 mb-1 gap-1" asChild>
-          <Link href="/monitoring/experience">
-            <ArrowLeft className="h-4 w-4" />
-            Experience Monitoring
-          </Link>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Button variant="ghost" size="sm" className="-ml-2 mb-1 gap-1" asChild>
+            <Link href="/monitoring/experience">
+              <ArrowLeft className="h-4 w-4" />
+              Experience Monitoring
+            </Link>
+          </Button>
+          <h1 className="text-2xl font-semibold tracking-tight">{testQuery.data?.name ?? "Experience Test"}</h1>
+          <p className="text-sm text-muted-foreground">Execution history, metrics, logs, and screenshots.</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!testQuery.data}
+          onClick={() => setFlushOpen(true)}
+        >
+          Clear history
         </Button>
-        <h1 className="text-2xl font-semibold tracking-tight">{testQuery.data?.name ?? "Experience Test"}</h1>
-        <p className="text-sm text-muted-foreground">Execution history, metrics, logs, and screenshots.</p>
       </div>
 
       <Card className="border-border/60">
@@ -496,6 +508,13 @@ export default function ExperienceMonitoringDetailPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <ExperienceHistoryFlushSheet
+        test={testQuery.data ?? null}
+        open={flushOpen}
+        defaultScope="test"
+        onOpenChange={setFlushOpen}
+      />
     </div>
   );
 }

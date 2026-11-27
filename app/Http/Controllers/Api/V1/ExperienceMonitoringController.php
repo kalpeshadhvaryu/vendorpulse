@@ -75,6 +75,74 @@ class ExperienceMonitoringController extends BaseApiController
         return ApiResponse::success(null, 'Experience monitoring test deleted.');
     }
 
+    public function previewHistoryFlush(Request $request, ExperienceMonitoringTest $experienceMonitoringTest): JsonResponse
+    {
+        $validated = $request->validate([
+            'older_than_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
+        ]);
+
+        $olderThanDays = array_key_exists('older_than_days', $validated) && $validated['older_than_days'] !== null
+            ? (int) $validated['older_than_days']
+            : null;
+
+        return ApiResponse::success(
+            $this->experienceMonitoring->previewHistoryFlush($experienceMonitoringTest, $olderThanDays)
+        );
+    }
+
+    public function flushHistory(Request $request, ExperienceMonitoringTest $experienceMonitoringTest): JsonResponse
+    {
+        $validated = $request->validate([
+            'older_than_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
+            'confirm' => ['required', 'accepted'],
+        ]);
+
+        $olderThanDays = array_key_exists('older_than_days', $validated) && $validated['older_than_days'] !== null
+            ? (int) $validated['older_than_days']
+            : null;
+
+        $result = $this->experienceMonitoring->flushHistory($experienceMonitoringTest, $olderThanDays);
+
+        return ApiResponse::success(
+            $result,
+            "Deleted {$result['deleted_runs']} run(s) and {$result['deleted_screenshots']} screenshot(s)."
+        );
+    }
+
+    public function previewOrganizationHistoryFlush(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'older_than_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
+        ]);
+
+        $olderThanDays = array_key_exists('older_than_days', $validated) && $validated['older_than_days'] !== null
+            ? (int) $validated['older_than_days']
+            : null;
+
+        return ApiResponse::success(
+            $this->experienceMonitoring->previewHistoryFlush(null, $olderThanDays)
+        );
+    }
+
+    public function flushOrganizationHistory(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'older_than_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
+            'confirm' => ['required', 'accepted'],
+        ]);
+
+        $olderThanDays = array_key_exists('older_than_days', $validated) && $validated['older_than_days'] !== null
+            ? (int) $validated['older_than_days']
+            : null;
+
+        $result = $this->experienceMonitoring->flushHistory(null, $olderThanDays);
+
+        return ApiResponse::success(
+            $result,
+            "Deleted {$result['deleted_runs']} run(s) and {$result['deleted_screenshots']} screenshot(s)."
+        );
+    }
+
     public function trigger(ExperienceMonitoringTest $experienceMonitoringTest): JsonResponse
     {
         if (! $experienceMonitoringTest->enabled) {
