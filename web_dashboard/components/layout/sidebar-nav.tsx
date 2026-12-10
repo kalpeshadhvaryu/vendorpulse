@@ -43,13 +43,15 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
       primary.forEach((href) => router.prefetch(href));
     };
 
-    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
-      const id = window.requestIdleCallback(run, { timeout: 2500 });
-      return () => window.cancelIdleCallback(id);
+    const idle = globalThis.requestIdleCallback?.bind(globalThis);
+    const cancelIdle = globalThis.cancelIdleCallback?.bind(globalThis);
+    if (idle && cancelIdle) {
+      const id = idle(run, { timeout: 2500 });
+      return () => cancelIdle(id);
     }
 
-    const timer = window.setTimeout(run, 1200);
-    return () => window.clearTimeout(timer);
+    const timer = globalThis.setTimeout(run, 1200);
+    return () => globalThis.clearTimeout(timer);
   }, [router, visibleCategoryLinks]);
 
   const initiallyExpanded = useMemo(() => {
