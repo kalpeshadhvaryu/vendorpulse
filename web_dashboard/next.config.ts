@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   // Crucial for maintaining clean folder proxy matching behind Nginx
   trailingSlash: true, 
   outputFileTracingRoot: process.cwd(),
+  experimental: {
+    optimizePackageImports: ["lucide-react"],
+  },
   env: {
     NEXT_PUBLIC_BASE_PATH: "/web_dashboard",
   },

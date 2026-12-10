@@ -22,7 +22,6 @@ import { addDays, formatMoney, toIsoDate } from "@/lib/format";
 import { useAuthStore } from "@/stores/auth-store";
 import { useDashboardSettings } from "@/stores/dashboard-settings-store";
 import { getApiErrorMessage } from "@/lib/api/errors";
-import { fetchOrganizations } from "@/lib/api/organizations";
 import { cn } from "@/lib/utils";
 import {
   listDomainExpiryAlerts,
@@ -185,15 +184,6 @@ export default function DashboardPage() {
 
   const unread = notifications.filter((n) => !n.read_at).length;
 
-  useQuery({
-    queryKey: queryKeys.organizations({ include_trashed: true }),
-    queryFn: async () => {
-      const response = await fetchOrganizations({ include_trashed: true });
-      return response.data;
-    },
-    enabled: isAdmin,
-  });
-
   const trendsQuery = useQuery({
     queryKey: queryKeys.dashboardTrends({ days: "30" }),
     queryFn: () => fetchDashboardTrends({ days: 30 }),
@@ -203,7 +193,7 @@ export default function DashboardPage() {
   const monitoringCreateFallbackTrendsQuery = useQuery({
     queryKey: queryKeys.dashboardMonitoringCreateFallbackTrends({ days: "30" }),
     queryFn: () => fetchDashboardMonitoringCreateFallbackTrends({ days: 30 }),
-    enabled: canQueryOrganizationScoped,
+    enabled: canQueryOrganizationScoped && isAdmin,
   });
 
   const trendMonitoring = trendsQuery.data?.monitoring ?? [];
@@ -331,67 +321,69 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span>Create context fallbacks (30d)</span>
-                  <span>
-                    {monitoringCreateFallbackTrendsQuery.isLoading
-                      ? "Loading..."
-                      : monitoringCreateFallbackTrendsQuery.isError
-                        ? "Unavailable"
-                        : `${fallbackTotal} events`}
-                  </span>
-                </div>
-                {monitoringCreateFallbackTrendsQuery.isError ? (
-                  <p className="mt-2 text-xs text-destructive">
-                    {getApiErrorMessage(monitoringCreateFallbackTrendsQuery.error)}
-                  </p>
-                ) : fallbackSeries.length === 0 ? (
-                  <p className="mt-2 text-xs text-muted-foreground">No fallback events in this window.</p>
-                ) : (
-                  <>
-                    <div className="mt-2 flex h-12 items-end gap-[2px] rounded-md border border-border/50 bg-background/60 p-2">
-                      {fallbackSeries.map((point) => (
-                        <span
-                          key={`f-${point.date}`}
-                          className="block flex-1 rounded-sm bg-amber-500/80"
-                          style={{ height: `${Math.max(8, Math.round((point.count / maxFallbackEvents) * 100))}%` }}
-                          title={`${point.date}: ${point.count} create-context fallback events`}
-                        />
-                      ))}
-                    </div>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">User default org</span>
-                          <span className="font-medium">{fallbackBySourceTotals.user_default}</span>
-                        </div>
-                      </div>
-                      <div className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-1.5 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">First org membership</span>
-                          <span className="font-medium">{fallbackBySourceTotals.membership_first}</span>
-                        </div>
-                      </div>
-                      <div className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-1.5 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Dev DB fallback</span>
-                          <span className="font-medium">{fallbackBySourceTotals.dev_database_fallback}</span>
-                        </div>
-                      </div>
-                      <div className="rounded-md border border-zinc-500/30 bg-zinc-500/10 px-2 py-1.5 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Other source</span>
-                          <span className="font-medium">{fallbackBySourceTotals.other}</span>
-                        </div>
-                      </div>
-                    </div>
-                    <p className="mt-2 text-[11px] text-muted-foreground">
-                      Source legend: events are grouped by how organization context was resolved during monitoring-check create.
+              {isAdmin ? (
+                <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Create context fallbacks (30d)</span>
+                    <span>
+                      {monitoringCreateFallbackTrendsQuery.isLoading
+                        ? "Loading..."
+                        : monitoringCreateFallbackTrendsQuery.isError
+                          ? "Unavailable"
+                          : `${fallbackTotal} events`}
+                    </span>
+                  </div>
+                  {monitoringCreateFallbackTrendsQuery.isError ? (
+                    <p className="mt-2 text-xs text-destructive">
+                      {getApiErrorMessage(monitoringCreateFallbackTrendsQuery.error)}
                     </p>
-                  </>
-                )}
-              </div>
+                  ) : fallbackSeries.length === 0 ? (
+                    <p className="mt-2 text-xs text-muted-foreground">No fallback events in this window.</p>
+                  ) : (
+                    <>
+                      <div className="mt-2 flex h-12 items-end gap-[2px] rounded-md border border-border/50 bg-background/60 p-2">
+                        {fallbackSeries.map((point) => (
+                          <span
+                            key={`f-${point.date}`}
+                            className="block flex-1 rounded-sm bg-amber-500/80"
+                            style={{ height: `${Math.max(8, Math.round((point.count / maxFallbackEvents) * 100))}%` }}
+                            title={`${point.date}: ${point.count} create-context fallback events`}
+                          />
+                        ))}
+                      </div>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">User default org</span>
+                            <span className="font-medium">{fallbackBySourceTotals.user_default}</span>
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-1.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">First org membership</span>
+                            <span className="font-medium">{fallbackBySourceTotals.membership_first}</span>
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-1.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">Dev DB fallback</span>
+                            <span className="font-medium">{fallbackBySourceTotals.dev_database_fallback}</span>
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-zinc-500/30 bg-zinc-500/10 px-2 py-1.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">Other source</span>
+                            <span className="font-medium">{fallbackBySourceTotals.other}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <p className="mt-2 text-[11px] text-muted-foreground">
+                        Source legend: events are grouped by how organization context was resolved during monitoring-check create.
+                      </p>
+                    </>
+                  )}
+                </div>
+              ) : null}
 
               <div className="space-y-3">
                 <div>

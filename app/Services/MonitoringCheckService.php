@@ -8,6 +8,7 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Repositories\Contracts\MonitoringCheckRepositoryInterface;
+use App\Services\Organization\OrganizationDomainAccess;
 use App\SiteMonitoring\Enums\MonitoringLogStatus;
 use App\Support\Organization\CurrentOrganization;
 use Carbon\Carbon;
@@ -19,7 +20,8 @@ class MonitoringCheckService
 {
     public function __construct(
         protected MonitoringCheckRepositoryInterface $monitoringChecks,
-        protected CurrentOrganization $currentOrganization
+        protected CurrentOrganization $currentOrganization,
+        protected OrganizationDomainAccess $domainAccess,
     ) {}
 
     /**
@@ -333,6 +335,8 @@ class MonitoringCheckService
         $data['created_by'] = $actor->id;
         $data['updated_by'] = $actor->id;
 
+        $this->assertDomainAccessForCheckPayload($actor, $organizationId, $data);
+
         $interval = max(60, (int) ($data['interval_seconds'] ?? 300));
         $data['interval_seconds'] = $interval;
         if (empty($data['next_run_at'])) {
@@ -432,6 +436,18 @@ class MonitoringCheckService
     {
         $data['updated_by'] = $actor->id;
 
+        $merged = array_merge($monitoringCheck->toArray(), $data);
+        if (array_key_exists('configuration', $data)) {
+            $merged['configuration'] = $data['configuration'];
+        } else {
+            $merged['configuration'] = $monitoringCheck->configuration;
+        }
+        $this->assertDomainAccessForCheckPayload(
+            $actor,
+            (string) $monitoringCheck->organization_id,
+            $merged,
+        );
+
         $refreshOnUpdateFields = ['endpoint', 'type', 'configuration', 'enabled', 'interval_seconds'];
         foreach ($refreshOnUpdateFields as $field) {
             if (array_key_exists($field, $data)) {
@@ -442,6 +458,28 @@ class MonitoringCheckService
         }
 
         return $this->monitoringChecks->update($monitoringCheck, $data);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function assertDomainAccessForCheckPayload(User $actor, string $organizationId, array $data): void
+    {
+        $targets = [];
+        if (! empty($data['endpoint'])) {
+            $targets[] = (string) $data['endpoint'];
+        }
+
+        $configuration = $data['configuration'] ?? null;
+        if (is_array($configuration)) {
+            foreach (['hostname', 'api_base_url', 'url', 'domain'] as $key) {
+                if (! empty($configuration[$key]) && is_string($configuration[$key])) {
+                    $targets[] = $configuration[$key];
+                }
+            }
+        }
+
+        $this->domainAccess->assertCanUseTargets($actor, $organizationId, $targets, 'endpoint');
     }
 
     public function delete(MonitoringCheck $monitoringCheck): bool

@@ -35,20 +35,21 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   );
 
   useEffect(() => {
-    const routeSet = new Set<string>();
-    rootLinks.forEach((item) => routeSet.add(item.href));
-    visibleCategoryLinks.forEach((section) => {
-      routeSet.add(section.href);
-      section.children.forEach((child) => {
-        if (child.href) {
-          routeSet.add(child.href);
-        }
-      });
-    });
+    // Prefetch only primary shell routes on idle — full nav prefetch contended with dashboard load.
+    const primary = new Set<string>(["/dashboard", "/monitoring", "/vendors", "/settings"]);
+    rootLinks.forEach((item) => primary.add(item.href));
 
-    routeSet.forEach((href) => {
-      router.prefetch(href);
-    });
+    const run = () => {
+      primary.forEach((href) => router.prefetch(href));
+    };
+
+    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(run, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+
+    const timer = window.setTimeout(run, 1200);
+    return () => window.clearTimeout(timer);
   }, [router, visibleCategoryLinks]);
 
   const initiallyExpanded = useMemo(() => {

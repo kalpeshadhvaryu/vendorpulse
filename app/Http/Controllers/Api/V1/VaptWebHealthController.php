@@ -7,8 +7,8 @@ use App\Http\Requests\Api\V1\Vapt\RunDnsCheckRequest;
 use App\Http\Requests\Api\V1\Vapt\RunPortCheckerRequest;
 use App\Http\Requests\Api\V1\Vapt\RunSecurityAuditRequest;
 use App\Http\Requests\Api\V1\Vapt\RunWebsiteSpeedtestRequest;
-use App\Models\Vendor;
 use App\Models\WebsiteSpeedtestRun;
+use App\Services\Organization\OrganizationDomainAccess;
 use App\Services\Vapt\DnsCheckService;
 use App\Services\Vapt\PortCheckerService;
 use App\Services\Vapt\SecurityAuditService;
@@ -26,6 +26,7 @@ class VaptWebHealthController extends BaseApiController
         private readonly DnsCheckService $dnsCheck,
         private readonly PortCheckerService $portChecker,
         private readonly SecurityAuditService $securityAudit,
+        private readonly OrganizationDomainAccess $domainAccess,
     ) {}
 
     public function urlChecker(RunUrlCheckerRequest $request): JsonResponse
@@ -33,6 +34,7 @@ class VaptWebHealthController extends BaseApiController
         $validated = $request->validated();
         $targetUrl = (string) ($validated['target_url'] ?? '');
         $mode = (string) ($validated['mode'] ?? 'quick');
+        $this->assertOrgDomainAccess($request, $targetUrl, 'target_url');
 
         if ($mode === 'site_crawl') {
             $report = $this->urlChecker->crawlSite(
@@ -57,12 +59,13 @@ class VaptWebHealthController extends BaseApiController
         $targetUrl = (string) ($validated['target_url'] ?? '');
         $timeoutSeconds = (int) ($validated['timeout_seconds'] ?? 20);
         $organizationId = $this->organizationIdOrNull();
+        $this->assertOrgDomainAccess($request, $targetUrl, 'target_url');
 
         $report = $this->websiteSpeedtest->run($targetUrl, $timeoutSeconds);
 
         $resolvedTargetUrl = (string) ($report['final_url'] ?? $report['target_url'] ?? $targetUrl);
         $shouldPersist = $organizationId
-            ? $this->domainBelongsToOrganization($organizationId, $resolvedTargetUrl)
+            ? $this->domainAccess->organizationOwnsUrl($organizationId, $resolvedTargetUrl)
             : false;
 
         if ($shouldPersist) {
@@ -106,6 +109,7 @@ class VaptWebHealthController extends BaseApiController
     {
         $validated = $request->validated();
         $target = (string) ($validated['target'] ?? '');
+        $this->assertOrgDomainAccess($request, $target, 'target');
 
         $report = $this->dnsCheck->scan($target, $validated['dkim_selector'] ?? null);
 
@@ -117,6 +121,7 @@ class VaptWebHealthController extends BaseApiController
         $validated = $request->validated();
         $targetUrl = (string) ($validated['target_url'] ?? '');
         $depth = (string) ($validated['depth'] ?? 'standard');
+        $this->assertOrgDomainAccess($request, $targetUrl, 'target_url');
 
         $report = $this->securityAudit->audit($targetUrl, $depth);
 
@@ -130,59 +135,21 @@ class VaptWebHealthController extends BaseApiController
         $mode = (string) ($validated['mode'] ?? 'quick');
         $customPorts = isset($validated['custom_ports']) ? (string) $validated['custom_ports'] : null;
         $timeoutMs = (int) ($validated['timeout_ms'] ?? 1500);
+        $this->assertOrgDomainAccess($request, $target, 'target');
 
         $report = $this->portChecker->scan($target, $mode, $customPorts, $timeoutMs);
 
         return ApiResponse::success($report, 'Port checker report generated.');
     }
 
-    private function domainBelongsToOrganization(string $organizationId, string $url): bool
+    private function assertOrgDomainAccess(Request $request, string $target, string $field): void
     {
-        $targetHost = $this->extractHost($url);
-
-        if ($targetHost === null) {
-            return false;
+        $actor = $request->user();
+        if (! $actor) {
+            return;
         }
 
-        $vendorWebsites = Vendor::query()
-            ->where('company_id', $organizationId)
-            ->whereNotNull('website')
-            ->pluck('website');
-
-        foreach ($vendorWebsites as $website) {
-            $vendorHost = $this->extractHost((string) $website);
-
-            if ($vendorHost === null) {
-                continue;
-            }
-
-            if ($targetHost === $vendorHost || str_ends_with($targetHost, '.'.$vendorHost)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function extractHost(string $url): ?string
-    {
-        $value = trim($url);
-
-        if ($value === '') {
-            return null;
-        }
-
-        if (! str_contains($value, '://')) {
-            $value = 'https://'.$value;
-        }
-
-        $host = parse_url($value, PHP_URL_HOST);
-
-        if (! is_string($host) || trim($host) === '') {
-            return null;
-        }
-
-        return strtolower(trim($host));
+        $this->domainAccess->assertCanUseTarget($actor, $this->organizationIdOrNull(), $target, $field);
     }
 
     public function websiteSpeedtestRuns(Request $request): JsonResponse

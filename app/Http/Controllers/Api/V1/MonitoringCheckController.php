@@ -13,6 +13,7 @@ use App\Http\Resources\Api\V1\MonitoringLogResource;
 use App\Models\MonitoringCheck;
 use App\Models\Organization;
 use App\Services\MonitoringCheckService;
+use App\Services\Organization\OrganizationDomainAccess;
 use App\SiteMonitoring\Jobs\RunMonitoringCheckJob;
 use App\Support\ApiResponse;
 use Carbon\Carbon;
@@ -24,7 +25,8 @@ use Symfony\Component\HttpFoundation\Response;
 class MonitoringCheckController extends BaseApiController
 {
     public function __construct(
-        protected MonitoringCheckService $monitoringChecks
+        protected MonitoringCheckService $monitoringChecks,
+        protected OrganizationDomainAccess $domainAccess,
     ) {}
 
     public function index(ListMonitoringChecksRequest $request): JsonResponse
@@ -99,8 +101,20 @@ class MonitoringCheckController extends BaseApiController
         return ApiResponse::success($summary);
     }
 
-    public function run(MonitoringCheck $monitoringCheck): JsonResponse
+    public function run(Request $request, MonitoringCheck $monitoringCheck): JsonResponse
     {
+        $actor = $request->user();
+        if ($actor) {
+            $configuration = is_array($monitoringCheck->configuration) ? $monitoringCheck->configuration : [];
+            $this->domainAccess->assertCanUseTargets($actor, (string) $monitoringCheck->organization_id, [
+                $monitoringCheck->endpoint,
+                $configuration['hostname'] ?? null,
+                $configuration['api_base_url'] ?? null,
+                $configuration['url'] ?? null,
+                $configuration['domain'] ?? null,
+            ], 'endpoint');
+        }
+
         RunMonitoringCheckJob::dispatch($monitoringCheck->id)
             ->onQueue((string) config('site-monitoring.queue', 'site-monitoring'));
 

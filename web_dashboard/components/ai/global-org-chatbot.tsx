@@ -131,6 +131,7 @@ export function GlobalOrgChatbot() {
   const statusQuery = useQuery({
     queryKey: ["ai-assist-status"],
     queryFn: fetchAiAssistStatus,
+    enabled: open,
     staleTime: 60_000,
   });
 

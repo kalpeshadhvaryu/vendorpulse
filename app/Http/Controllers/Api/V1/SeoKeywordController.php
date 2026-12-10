@@ -7,6 +7,7 @@ use App\Http\Requests\Api\V1\SeoKeywords\UpdateSeoKeywordRequest;
 use App\Models\SeoKeyword;
 use App\Services\MarketingSeo\KeywordDiscoveryService;
 use App\Services\MarketingSeo\KeywordRankCheckService;
+use App\Services\Organization\OrganizationDomainAccess;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,7 @@ class SeoKeywordController extends BaseApiController
     public function __construct(
         private readonly KeywordRankCheckService $checks,
         private readonly KeywordDiscoveryService $discovery,
+        private readonly OrganizationDomainAccess $domainAccess,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -54,10 +56,16 @@ class SeoKeywordController extends BaseApiController
     public function store(StoreSeoKeywordRequest $request): JsonResponse
     {
         $validated = $request->validated();
+        $organizationId = $this->organizationId();
+        $actor = $request->user();
+        if ($actor && ! empty($validated['target_url'])) {
+            $this->domainAccess->assertCanUseTarget($actor, $organizationId, (string) $validated['target_url'], 'target_url');
+        }
         $domain = $this->checks->domainFromUrl($validated['target_url'] ?? null);
 
         $keyword = SeoKeyword::query()->create([
             ...$validated,
+            'organization_id' => $organizationId,
             'created_by' => $request->user()?->id,
             'target_domain' => $domain,
             'next_check_at' => now(),
@@ -89,6 +97,15 @@ class SeoKeywordController extends BaseApiController
         $validated = $request->validated();
 
         if (array_key_exists('target_url', $validated)) {
+            $actor = $request->user();
+            if ($actor && is_string($validated['target_url']) && $validated['target_url'] !== '') {
+                $this->domainAccess->assertCanUseTarget(
+                    $actor,
+                    (string) $seoKeyword->organization_id,
+                    $validated['target_url'],
+                    'target_url',
+                );
+            }
             $validated['target_domain'] = $this->checks->domainFromUrl($validated['target_url']);
         }
 
@@ -132,6 +149,12 @@ class SeoKeywordController extends BaseApiController
             'max_candidates' => ['nullable', 'integer', 'min:10', 'max:100'],
         ]);
 
+        $organizationId = $this->organizationId();
+        $actor = $request->user();
+        if ($actor) {
+            $this->domainAccess->assertCanUseTarget($actor, $organizationId, (string) $validated['target'], 'target');
+        }
+
         try {
             $result = $this->discovery->discover(
                 targetUrlOrDomain: $validated['target'],
@@ -140,7 +163,7 @@ class SeoKeywordController extends BaseApiController
                 device: (string) ($validated['device'] ?? 'desktop'),
                 seedPhrases: array_values($validated['seeds'] ?? []),
                 verifyRanking: (bool) ($validated['verify_ranking'] ?? true),
-                organizationId: $this->organizationId(),
+                organizationId: $organizationId,
                 verifyLimit: (int) ($validated['verify_limit'] ?? 25),
                 maxCandidates: (int) ($validated['max_candidates'] ?? 60),
             );
@@ -175,6 +198,10 @@ class SeoKeywordController extends BaseApiController
         $targetUrl = $validated['target_url'] ?? null;
         if (is_string($targetUrl) && $targetUrl !== '' && ! str_contains($targetUrl, '://')) {
             $targetUrl = 'https://'.$targetUrl;
+        }
+        $actor = $request->user();
+        if ($actor && is_string($targetUrl) && $targetUrl !== '') {
+            $this->domainAccess->assertCanUseTarget($actor, $organizationId, $targetUrl, 'target_url');
         }
         $domain = $this->checks->domainFromUrl($targetUrl);
 

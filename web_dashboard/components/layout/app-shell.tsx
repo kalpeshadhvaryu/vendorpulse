@@ -1,10 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, Settings, User } from "lucide-react";
-import { GlobalOrgChatbot } from "@/components/ai/global-org-chatbot";
 import { MobileNav, SidebarNav } from "@/components/layout/sidebar-nav";
+
+const GlobalOrgChatbot = dynamic(
+  () => import("@/components/ai/global-org-chatbot").then((m) => m.GlobalOrgChatbot),
+  { ssr: false },
+);
 import { OrgSwitcher } from "@/components/layout/org-switcher";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";

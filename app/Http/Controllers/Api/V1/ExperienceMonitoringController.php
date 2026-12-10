@@ -13,6 +13,7 @@ use App\Http\Resources\Api\V1\ExperienceMonitoringScreenshotResource;
 use App\Http\Resources\Api\V1\ExperienceMonitoringTestResource;
 use App\Models\ExperienceMonitoringTest;
 use App\Repositories\Contracts\ExperienceMonitoringRepositoryInterface;
+use App\Services\Organization\OrganizationDomainAccess;
 use App\Support\ApiResponse;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +26,7 @@ class ExperienceMonitoringController extends BaseApiController
     public function __construct(
         protected ExperienceMonitoringService $experienceMonitoring,
         protected ExperienceMonitoringRepositoryInterface $repository,
+        protected OrganizationDomainAccess $domainAccess,
     ) {}
 
     public function index(ListExperienceMonitoringTestsRequest $request): JsonResponse
@@ -143,10 +145,18 @@ class ExperienceMonitoringController extends BaseApiController
         );
     }
 
-    public function trigger(ExperienceMonitoringTest $experienceMonitoringTest): JsonResponse
+    public function trigger(Request $request, ExperienceMonitoringTest $experienceMonitoringTest): JsonResponse
     {
         if (! $experienceMonitoringTest->enabled) {
             return ApiResponse::error('Experience monitoring test is disabled. Enable it before running.', Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $actor = $request->user();
+        if ($actor) {
+            $this->domainAccess->assertCanUseTargets($actor, (string) $experienceMonitoringTest->organization_id, [
+                $experienceMonitoringTest->login_url,
+                $experienceMonitoringTest->dashboard_url,
+            ], 'dashboard_url');
         }
 
         RunExperienceMonitoringTestJob::dispatch($experienceMonitoringTest->id)

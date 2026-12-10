@@ -8,6 +8,7 @@ use App\Models\ExperienceMonitoringTest;
 use App\Models\User;
 use App\Models\WebsiteSpeedtestRun;
 use App\Repositories\Contracts\ExperienceMonitoringRepositoryInterface;
+use App\Services\Organization\OrganizationDomainAccess;
 use App\Support\Organization\CurrentOrganization;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -20,6 +21,7 @@ class ExperienceMonitoringService
     public function __construct(
         protected ExperienceMonitoringRepositoryInterface $repository,
         protected CurrentOrganization $currentOrganization,
+        protected OrganizationDomainAccess $domainAccess,
     ) {}
 
     public function paginateTests(int $perPage = 15, array $filters = []): LengthAwarePaginator
@@ -36,6 +38,11 @@ class ExperienceMonitoringService
             ]);
         }
 
+        $this->domainAccess->assertCanUseTargets($actor, $organizationId, [
+            $data['login_url'] ?? null,
+            $data['dashboard_url'] ?? null,
+        ], 'dashboard_url');
+
         return $this->repository->createTest([
             ...$data,
             'organization_id' => $organizationId,
@@ -47,6 +54,11 @@ class ExperienceMonitoringService
 
     public function updateTest(ExperienceMonitoringTest $test, array $data, User $actor): ExperienceMonitoringTest
     {
+        $this->domainAccess->assertCanUseTargets($actor, (string) $test->organization_id, [
+            $data['login_url'] ?? $test->login_url,
+            $data['dashboard_url'] ?? $test->dashboard_url,
+        ], 'dashboard_url');
+
         return $this->repository->updateTest($test, [
             ...$data,
             'updated_by' => $actor->id,

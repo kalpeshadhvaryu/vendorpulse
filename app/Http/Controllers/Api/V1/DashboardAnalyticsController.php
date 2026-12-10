@@ -8,6 +8,7 @@ use App\Support\ApiResponse;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -17,9 +18,23 @@ class DashboardAnalyticsController extends BaseApiController
     public function trends(Request $request): JsonResponse
     {
         $days = max(7, min((int) $request->query('days', 30), 90));
+        $organizationId = $this->organizationId();
+        $cacheKey = "dashboard:trends:{$organizationId}:{$days}";
+
+        $payload = Cache::remember($cacheKey, now()->addSeconds(60), function () use ($days, $organizationId) {
+            return $this->buildTrendsPayload($days, $organizationId);
+        });
+
+        return ApiResponse::success($payload);
+    }
+
+    /**
+     * @return array{range: array{from: string, to: string, days: int}, monitoring: list<array<string, mixed>>, invoices: list<array<string, mixed>>}
+     */
+    private function buildTrendsPayload(int $days, string $organizationId): array
+    {
         $to = now()->endOfDay();
         $from = now()->subDays($days - 1)->startOfDay();
-        $organizationId = $this->organizationId();
 
         $monitoringRows = MonitoringLog::query()
             ->selectRaw('DATE(created_at) as day')
@@ -111,7 +126,7 @@ class DashboardAnalyticsController extends BaseApiController
             ];
         }
 
-        return ApiResponse::success([
+        return [
             'range' => [
                 'from' => $from->toIso8601String(),
                 'to' => $to->toIso8601String(),
@@ -119,7 +134,7 @@ class DashboardAnalyticsController extends BaseApiController
             ],
             'monitoring' => $monitoring,
             'invoices' => $invoices,
-        ]);
+        ];
     }
 
     public function monitoringCreateFallbacks(Request $request): JsonResponse
@@ -129,37 +144,71 @@ class DashboardAnalyticsController extends BaseApiController
         $from = now()->subDays($days - 1)->startOfDay();
         $organizationId = $this->organizationId();
 
-        $series = [];
-        foreach (CarbonPeriod::create($from, '1 day', $to) as $date) {
-            /** @var Carbon $date */
-            $series[$date->toDateString()] = [
-                'date' => $date->toDateString(),
-                'count' => 0,
-                'by_source' => [
-                    'user_default' => 0,
-                    'membership_first' => 0,
-                    'dev_database_fallback' => 0,
-                    'other' => 0,
+        // Log-file scanning is expensive — admin diagnostics only, with a short cache.
+        if ($request->user()?->isAdmin() !== true) {
+            $empty = [];
+            foreach (CarbonPeriod::create($from, '1 day', $to) as $date) {
+                /** @var Carbon $date */
+                $empty[] = [
+                    'date' => $date->toDateString(),
+                    'count' => 0,
+                    'by_source' => [
+                        'user_default' => 0,
+                        'membership_first' => 0,
+                        'dev_database_fallback' => 0,
+                        'other' => 0,
+                    ],
+                ];
+            }
+
+            return ApiResponse::success([
+                'range' => [
+                    'from' => $from->toIso8601String(),
+                    'to' => $to->toIso8601String(),
+                    'days' => $days,
                 ],
+                'total' => 0,
+                'series' => $empty,
+                'skipped' => true,
+            ]);
+        }
+
+        $cacheKey = "dashboard:monitoring-create-fallbacks:{$organizationId}:{$days}";
+        $payload = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($days, $organizationId, $from, $to) {
+            $series = [];
+            foreach (CarbonPeriod::create($from, '1 day', $to) as $date) {
+                /** @var Carbon $date */
+                $series[$date->toDateString()] = [
+                    'date' => $date->toDateString(),
+                    'count' => 0,
+                    'by_source' => [
+                        'user_default' => 0,
+                        'membership_first' => 0,
+                        'dev_database_fallback' => 0,
+                        'other' => 0,
+                    ],
+                ];
+            }
+
+            foreach ($this->candidateLaravelLogFiles() as $logFile) {
+                $this->accumulateFallbackSeriesFromFile($logFile, $organizationId, $from, $to, $series);
+            }
+
+            $seriesValues = array_values($series);
+
+            return [
+                'range' => [
+                    'from' => $from->toIso8601String(),
+                    'to' => $to->toIso8601String(),
+                    'days' => $days,
+                ],
+                'total' => array_sum(array_column($seriesValues, 'count')),
+                'series' => $seriesValues,
+                'skipped' => false,
             ];
-        }
+        });
 
-        foreach ($this->candidateLaravelLogFiles() as $logFile) {
-            $this->accumulateFallbackSeriesFromFile($logFile, $organizationId, $from, $to, $series);
-        }
-
-        $seriesValues = array_values($series);
-        $total = array_sum(array_column($seriesValues, 'count'));
-
-        return ApiResponse::success([
-            'range' => [
-                'from' => $from->toIso8601String(),
-                'to' => $to->toIso8601String(),
-                'days' => $days,
-            ],
-            'total' => $total,
-            'series' => $seriesValues,
-        ]);
+        return ApiResponse::success($payload);
     }
 
     /**
