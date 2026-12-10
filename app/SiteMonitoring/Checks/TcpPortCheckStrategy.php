@@ -6,6 +6,7 @@ use App\Models\MonitoringCheck;
 use App\SiteMonitoring\Contracts\CheckStrategyInterface;
 use App\SiteMonitoring\DTO\ProbeResult;
 use App\SiteMonitoring\Enums\MonitoringLogStatus;
+use App\SiteMonitoring\Support\ForceIpv4;
 
 class TcpPortCheckStrategy implements CheckStrategyInterface
 {
@@ -31,7 +32,7 @@ class TcpPortCheckStrategy implements CheckStrategyInterface
             : (int) config('site-monitoring.tcp_timeout_ms', 5000);
         $timeoutMs = max(500, min($timeoutMs, 60000));
 
-        $address = $this->buildTcpAddress($host, $port);
+        $address = $this->buildTcpAddress(ForceIpv4::connectHost($host), $port);
         $timeoutSeconds = $timeoutMs / 1000;
 
         $start = hrtime(true);

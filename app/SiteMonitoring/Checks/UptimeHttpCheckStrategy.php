@@ -6,6 +6,7 @@ use App\Models\MonitoringCheck;
 use App\SiteMonitoring\Contracts\CheckStrategyInterface;
 use App\SiteMonitoring\DTO\ProbeResult;
 use App\SiteMonitoring\Enums\MonitoringLogStatus;
+use App\SiteMonitoring\Support\ForceIpv4;
 use App\SiteMonitoring\Support\MonitoringEndpoint;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -48,7 +49,12 @@ class UptimeHttpCheckStrategy implements CheckStrategyInterface
 
             try {
                 $pending = Http::timeout($timeout)
-                    ->withOptions(['allow_redirects' => (bool) ($configuration['follow_redirects'] ?? true)]);
+                    ->withOptions(array_merge(
+                        [
+                            'allow_redirects' => (bool) ($configuration['follow_redirects'] ?? true),
+                        ],
+                        ForceIpv4::httpOptions(),
+                    ));
 
                 $response = match ($method) {
                     'GET' => $pending->get($url),

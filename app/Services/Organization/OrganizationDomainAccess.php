@@ -47,11 +47,10 @@ class OrganizationDomainAccess
             ]);
         }
 
-        // Skip pure IPs / localhost for ownership (still blocked elsewhere for SSRF on public tools).
-        if (filter_var($host, FILTER_VALIDATE_IP) || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
-            throw ValidationException::withMessages([
-                $field => 'Only organization-owned domains can be used. IP targets are limited to admins.',
-            ]);
+        // IPs are allowed for org users (server/TCP monitors often use them).
+        // Ownership applies to hostnames only — that matches "orgs can only run their domains".
+        if (filter_var($host, FILTER_VALIDATE_IP) || in_array($host, ['localhost'], true)) {
+            return;
         }
 
         if ($this->organizationOwnsHost($organizationId, $host)) {

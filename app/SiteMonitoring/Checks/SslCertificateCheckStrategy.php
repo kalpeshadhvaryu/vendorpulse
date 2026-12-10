@@ -6,6 +6,7 @@ use App\Models\MonitoringCheck;
 use App\SiteMonitoring\Contracts\CheckStrategyInterface;
 use App\SiteMonitoring\DTO\ProbeResult;
 use App\SiteMonitoring\Enums\MonitoringLogStatus;
+use App\SiteMonitoring\Support\ForceIpv4;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -53,8 +54,10 @@ class SslCertificateCheckStrategy implements CheckStrategyInterface
                 ],
             ]);
 
+            // Connect via IPv4 when enabled; keep SNI peer_name as the real hostname.
+            $connectHost = ForceIpv4::connectHost($host);
             $socket = @stream_socket_client(
-                'ssl://'.$host.':'.$port,
+                'ssl://'.$connectHost.':'.$port,
                 $errno,
                 $errstr,
                 $timeout,

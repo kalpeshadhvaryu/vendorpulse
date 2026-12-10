@@ -479,7 +479,25 @@ class MonitoringCheckService
             }
         }
 
-        $this->domainAccess->assertCanUseTargets($actor, $organizationId, $targets, 'endpoint');
+        // Prefer validating real hostnames; ignore pure IP fields so mixed
+        // domain+IP server checks are not rejected as "IP targets".
+        $hostnameTargets = [];
+        foreach ($targets as $target) {
+            $host = $this->domainAccess->extractHost($target);
+            if ($host === null) {
+                continue;
+            }
+            if (filter_var($host, FILTER_VALIDATE_IP)) {
+                continue;
+            }
+            $hostnameTargets[] = $target;
+        }
+
+        if ($hostnameTargets === []) {
+            return;
+        }
+
+        $this->domainAccess->assertCanUseTargets($actor, $organizationId, $hostnameTargets, 'endpoint');
     }
 
     public function delete(MonitoringCheck $monitoringCheck): bool

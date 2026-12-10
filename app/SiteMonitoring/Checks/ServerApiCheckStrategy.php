@@ -6,6 +6,7 @@ use App\Models\MonitoringCheck;
 use App\SiteMonitoring\Contracts\CheckStrategyInterface;
 use App\SiteMonitoring\DTO\ProbeResult;
 use App\SiteMonitoring\Enums\MonitoringLogStatus;
+use App\SiteMonitoring\Support\ForceIpv4;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -35,9 +36,12 @@ class ServerApiCheckStrategy implements CheckStrategyInterface
         $verifySsl = (bool) ($cfg['verify_ssl'] ?? true);
         $timeout = max(1, min((int) ($cfg['timeout_seconds'] ?? 20), 120));
 
-        $request = Http::timeout($timeout)->withOptions([
-            'verify' => $verifySsl,
-        ]);
+        $request = Http::timeout($timeout)->withOptions(array_merge(
+            [
+                'verify' => $verifySsl,
+            ],
+            ForceIpv4::httpOptions(),
+        ));
 
         $request = $this->applyAuth($request, $cfg, $provider);
         $request = $this->applyHeaders($request, $cfg);

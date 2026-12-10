@@ -27,6 +27,12 @@ return [
     'rdap_retries' => (int) env('SITE_MONITORING_RDAP_RETRIES', 2),
 
     /**
+     * Prefer IPv4 for outbound probes. Sites with AAAA-only reachable paths
+     * fail in ~1–2ms on hosts without working IPv6 (typical VPS).
+     */
+    'force_ipv4' => filter_var(env('SITE_MONITORING_FORCE_IPV4', true), FILTER_VALIDATE_BOOL),
+
+    /**
      * In-process HTTP retries for uptime checks (connection / timeout blips).
      */
     'uptime_http_retries' => (int) env('SITE_MONITORING_UPTIME_HTTP_RETRIES', 3),
