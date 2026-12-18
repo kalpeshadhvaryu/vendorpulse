@@ -9,8 +9,13 @@ import { toast } from "sonner";
 
 import { AdminAccessGate } from "@/components/admin/admin-access-gate";
 import { AdminNav } from "@/components/admin/admin-nav";
+import {
+  AdminPasswordField,
+  UserCredentialsDialog,
+  type RevealedCredentials,
+} from "@/components/admin/admin-password-field";
 import { UserAccessFields } from "@/components/admin/user-access-fields";
-import { confirmAction, generateTemporaryPassword } from "@/lib/admin/helpers";
+import { confirmAction } from "@/lib/admin/helpers";
 import { appPath } from "@/lib/app-path";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -73,6 +78,7 @@ export default function AdminUsersPage() {
   const [newUserPassword, setNewUserPassword] = useState("");
   const [newUserAccountType, setNewUserAccountType] = useState<AccountType>("standard");
   const [newUserRole, setNewUserRole] = useState<OrganizationRole>("member");
+  const [revealedCredentials, setRevealedCredentials] = useState<RevealedCredentials | null>(null);
 
   useEffect(() => {
     if (searchParams?.get("create") === "1") {
@@ -109,7 +115,7 @@ export default function AdminUsersPage() {
 
   const createMutation = useMutation({
     mutationFn: createOrganizationUser,
-    onSuccess: async (response) => {
+    onSuccess: async (response, variables) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.organizationUsers() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.organizationsAll });
       setNewUserName("");
@@ -118,10 +124,15 @@ export default function AdminUsersPage() {
       setNewUserAccountType("standard");
       setNewUserRole("member");
       setIsCreateOpen(false);
-      toast.success("User created");
-      if (response.data?.id) {
-        window.location.href = appPath(`/admin/users/${response.data.id}`);
-      }
+      toast.success("User created and welcome email sent");
+      setRevealedCredentials({
+        title: "User created",
+        description: "Welcome email with the password was sent. You can also copy and share it manually.",
+        name: variables.name,
+        email: variables.email,
+        password: variables.password,
+        userId: response.data?.id,
+      });
     },
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
@@ -235,23 +246,12 @@ export default function AdminUsersPage() {
                   <Label>Email</Label>
                   <Input type="email" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} />
                 </div>
-                <div className="grid gap-2">
-                  <Label>Password</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      type="password"
-                      value={newUserPassword}
-                      onChange={(e) => setNewUserPassword(e.target.value)}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setNewUserPassword(generateTemporaryPassword())}
-                    >
-                      Generate
-                    </Button>
-                  </div>
-                </div>
+                <AdminPasswordField
+                  label="Password"
+                  value={newUserPassword}
+                  onChange={setNewUserPassword}
+                  placeholder="Enter or generate password"
+                />
               </div>
               <DialogFooter>
                 <Button onClick={handleCreate} disabled={createMutation.isPending}>
@@ -370,6 +370,14 @@ export default function AdminUsersPage() {
           </CardContent>
         </Card>
       </div>
+      <UserCredentialsDialog
+        credentials={revealedCredentials}
+        onClose={() => setRevealedCredentials(null)}
+        onOpenUser={(id) => {
+          setRevealedCredentials(null);
+          window.location.href = appPath(`/admin/users/${id}`);
+        }}
+      />
     </AdminAccessGate>
   );
 }

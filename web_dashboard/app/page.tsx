@@ -1,6 +1,84 @@
 import Link from "next/link";
-import { Activity, ArrowRight, BellRing, Radar, Server, Sparkles, Zap } from "lucide-react";
+import {
+  Activity,
+  ArrowRight,
+  BellRing,
+  Bot,
+  Camera,
+  Cloud,
+  Globe,
+  MailCheck,
+  Radar,
+  Server,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  Zap,
+} from "lucide-react";
 import { BrandLogo } from "@/components/brand/brand-logo";
+
+const ANDROID_APP_URL = process.env.NEXT_PUBLIC_ANDROID_APP_URL || "/mobile_dashboard";
+const IOS_APP_URL = process.env.NEXT_PUBLIC_IOS_APP_URL || "/mobile_dashboard";
+
+const newFeatures = [
+  {
+    icon: Camera,
+    tone: "text-cyan-300",
+    title: "Experience Monitoring & Screenshots",
+    description:
+      "Browser-based login and dashboard checks with Playwright screenshots, JS error capture, and one-click history + screenshot cleanup.",
+    href: "/monitoring/experience",
+  },
+  {
+    icon: ShieldCheck,
+    tone: "text-emerald-300",
+    title: "Cybersecurity & VAPT Suite",
+    description:
+      "Security Audit, SSL/TLS, DNS, port checker, URL crawler, website speedtest, and branded PDF reports.",
+    href: "/cybersecurity-vapt",
+  },
+  {
+    icon: MailCheck,
+    tone: "text-amber-300",
+    title: "Email Deliverability Testing",
+    description:
+      "Send a real test email to verify SPF, DKIM, DMARC alignment, TLS transport, and sender reputation.",
+    href: "/vapt-web-health/email-test",
+  },
+  {
+    icon: Globe,
+    tone: "text-violet-300",
+    title: "Marketing SEO & Keyword Tracking",
+    description:
+      "On-page SEO scorecard, keyword rank tracking, and SerpAPI-powered keyword discovery per domain.",
+    href: "/marketing-seo/keywords",
+  },
+  {
+    icon: Bot,
+    tone: "text-sky-300",
+    title: "AI Organization Assistant",
+    description:
+      "Built-in org-scoped AI chatbot with saved chat threads, 30-day trash restore, and Security Audit AI Assist.",
+    href: "/dashboard",
+  },
+  {
+    icon: Cloud,
+    tone: "text-indigo-300",
+    title: "Cloudflare, DNS & Domain Access",
+    description:
+      "Zone sync, cache purge, organization-scoped domain ownership rules, and IPv4-first monitoring probes.",
+    href: "/monitoring",
+  },
+  {
+    icon: Trash2,
+    tone: "text-rose-300",
+    title: "History Retention & Disk Cleanup",
+    description:
+      "Preview and clear monitoring logs or experience screenshots by age (7/30/60/90 days) without deleting checks.",
+    href: "/monitoring",
+  },
+];
 
 const signalBars = [22, 48, 34, 76, 58, 92, 64, 88, 52, 70, 40, 84];
 
@@ -81,6 +159,31 @@ export default function HomePage() {
                 View live metrics
                 <Activity className="h-4 w-4" />
               </Link>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.24em] text-slate-400">
+                <Smartphone className="h-3.5 w-3.5 text-cyan-300" />
+                Mobile App
+              </span>
+              <a
+                href={ANDROID_APP_URL}
+                target={ANDROID_APP_URL.startsWith("http") ? "_blank" : undefined}
+                rel={ANDROID_APP_URL.startsWith("http") ? "noopener noreferrer" : undefined}
+                className="inline-flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-4 py-1.5 text-xs font-medium text-emerald-200 transition hover:border-emerald-300/60 hover:bg-emerald-400/20"
+              >
+                Android App
+                <ArrowRight className="h-3.5 w-3.5" />
+              </a>
+              <a
+                href={IOS_APP_URL}
+                target={IOS_APP_URL.startsWith("http") ? "_blank" : undefined}
+                rel={IOS_APP_URL.startsWith("http") ? "noopener noreferrer" : undefined}
+                className="inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-400/10 px-4 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-300/60 hover:bg-cyan-400/20"
+              >
+                iOS App
+                <ArrowRight className="h-3.5 w-3.5" />
+              </a>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -205,6 +308,59 @@ export default function HomePage() {
           </div>
         </section>
 
+        <section className="space-y-6 py-10">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-cyan-200/90">
+                What&apos;s new in VendorPulse
+              </p>
+              <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                Monitoring, VAPT, SEO, and AI in one workspace
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={ANDROID_APP_URL}
+                target={ANDROID_APP_URL.startsWith("http") ? "_blank" : undefined}
+                rel={ANDROID_APP_URL.startsWith("http") ? "noopener noreferrer" : undefined}
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-slate-100 transition hover:border-emerald-300/50 hover:bg-emerald-400/10"
+              >
+                <Smartphone className="h-3.5 w-3.5 text-emerald-300" />
+                Download for Android
+              </a>
+              <a
+                href={IOS_APP_URL}
+                target={IOS_APP_URL.startsWith("http") ? "_blank" : undefined}
+                rel={IOS_APP_URL.startsWith("http") ? "noopener noreferrer" : undefined}
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-slate-100 transition hover:border-cyan-300/50 hover:bg-cyan-400/10"
+              >
+                <Smartphone className="h-3.5 w-3.5 text-cyan-300" />
+                Download for iOS
+              </a>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {newFeatures.map((feature) => {
+              const Icon = feature.icon;
+              return (
+                <Link
+                  key={feature.title}
+                  href={feature.href}
+                  className="group rounded-3xl border border-white/10 bg-white/5 p-5 backdrop-blur-xl transition hover:border-cyan-300/35 hover:bg-white/[0.08]"
+                >
+                  <div className="flex items-center justify-between">
+                    <Icon className={`h-5 w-5 ${feature.tone}`} />
+                    <ArrowRight className="h-4 w-4 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-cyan-200" />
+                  </div>
+                  <h3 className="mt-4 text-base font-semibold text-white">{feature.title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-400">{feature.description}</p>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+
         <footer className="mt-6 rounded-3xl border border-white/10 bg-slate-950/70 p-6 backdrop-blur-xl sm:p-8">
           <div className="grid gap-8 border-b border-white/10 pb-8 lg:grid-cols-[1.35fr_repeat(3,minmax(0,1fr))]">
             <div className="space-y-4">
@@ -235,6 +391,22 @@ export default function HomePage() {
                 <Link href="/invoices" className="transition hover:text-cyan-200">
                   Invoices
                 </Link>
+                <a
+                  href={ANDROID_APP_URL}
+                  target={ANDROID_APP_URL.startsWith("http") ? "_blank" : undefined}
+                  rel={ANDROID_APP_URL.startsWith("http") ? "noopener noreferrer" : undefined}
+                  className="transition hover:text-cyan-200"
+                >
+                  Mobile App (Android)
+                </a>
+                <a
+                  href={IOS_APP_URL}
+                  target={IOS_APP_URL.startsWith("http") ? "_blank" : undefined}
+                  rel={IOS_APP_URL.startsWith("http") ? "noopener noreferrer" : undefined}
+                  className="transition hover:text-cyan-200"
+                >
+                  Mobile App (iOS)
+                </a>
               </div>
             </div>
 

@@ -9,10 +9,14 @@ import { toast } from "sonner";
 import { AdminAccessGate } from "@/components/admin/admin-access-gate";
 import { AdminNav } from "@/components/admin/admin-nav";
 import {
+  AdminPasswordField,
+  UserCredentialsDialog,
+  type RevealedCredentials,
+} from "@/components/admin/admin-password-field";
+import {
   adminSelectClass,
   confirmAction,
   copyToClipboard,
-  generateTemporaryPassword,
   normalizeSlug,
 } from "@/lib/admin/helpers";
 import { appPath } from "@/lib/app-path";
@@ -87,6 +91,7 @@ export default function AdminOrganizationDetailPage({ params }: PageProps) {
   const [newUserEmail, setNewUserEmail] = useState("");
   const [newUserPassword, setNewUserPassword] = useState("");
   const [newUserRole, setNewUserRole] = useState<"member" | "owner" | "admin">("member");
+  const [revealedCredentials, setRevealedCredentials] = useState<RevealedCredentials | null>(null);
 
   const detailQuery = useQuery({
     queryKey: queryKeys.organization(organizationId),
@@ -140,14 +145,21 @@ export default function AdminOrganizationDetailPage({ params }: PageProps) {
 
   const createUserMutation = useMutation({
     mutationFn: createOrganizationUser,
-    onSuccess: async () => {
+    onSuccess: async (_res, variables) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.organization(organizationId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.organizationUsers() });
       setNewUserName("");
       setNewUserEmail("");
       setNewUserPassword("");
       setIsCreateUserOpen(false);
-      toast.success("User created");
+      toast.success("User created and welcome email sent");
+      setRevealedCredentials({
+        title: "User created",
+        description: "Welcome email with the password was sent. You can also copy and share it manually.",
+        name: variables.name,
+        email: variables.email,
+        password: variables.password,
+      });
     },
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
@@ -489,23 +501,12 @@ export default function AdminOrganizationDetailPage({ params }: PageProps) {
               <Label>Email</Label>
               <Input type="email" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} />
             </div>
-            <div className="grid gap-2">
-              <Label>Password</Label>
-              <div className="flex gap-2">
-                <Input
-                  type="password"
-                  value={newUserPassword}
-                  onChange={(e) => setNewUserPassword(e.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setNewUserPassword(generateTemporaryPassword())}
-                >
-                  Generate
-                </Button>
-              </div>
-            </div>
+            <AdminPasswordField
+              label="Password"
+              value={newUserPassword}
+              onChange={setNewUserPassword}
+              placeholder="Enter or generate password"
+            />
             <div className="grid gap-2">
               <Label>Role</Label>
               <select
@@ -541,6 +542,11 @@ export default function AdminOrganizationDetailPage({ params }: PageProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <UserCredentialsDialog
+        credentials={revealedCredentials}
+        onClose={() => setRevealedCredentials(null)}
+      />
     </AdminAccessGate>
   );
 }

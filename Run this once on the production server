@@ -100,8 +100,7 @@ docker compose -f docker-compose.yml -f docker-compose.bind.yml build --no-cache
 docker compose -f docker-compose.yml -f docker-compose.bind.yml up -d frontend
 
 #shortcut following above commands
-git pull origin kalpesh
-bash vpproduction.sh deploy
+nuall
 # And than reload new container following above commands
 docker compose -f docker-compose.yml -f docker-compose.bind.yml exec app php artisan optimize:clear
 

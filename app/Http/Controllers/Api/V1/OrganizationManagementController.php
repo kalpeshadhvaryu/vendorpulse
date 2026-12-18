@@ -450,6 +450,14 @@ class OrganizationManagementController extends BaseApiController
 
         $user->forceFill($attributes)->save();
 
+        if (array_key_exists('password', $validated) && $request->user()) {
+            $this->managementEmail->sendAdminPasswordResetEmail(
+                $user,
+                $request->user(),
+                (string) $validated['password'],
+            );
+        }
+
         $user->load(['organizations', 'defaultOrganization']);
 
         return ApiResponse::success(new UserResource($user), 'User updated.');

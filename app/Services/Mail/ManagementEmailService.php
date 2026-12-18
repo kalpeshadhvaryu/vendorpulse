@@ -66,6 +66,53 @@ class ManagementEmailService
         $this->send($recipient->email, $subject, $html, $text);
     }
 
+    public function sendAdminPasswordResetEmail(
+        User $recipient,
+        User $actor,
+        string $plainPassword,
+    ): void {
+        if (! filter_var($recipient->email, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+
+        $appName = $this->appName();
+        $loginUrl = $this->dashboardLoginUrl();
+        $subject = sprintf('[%s] Your password was reset', $appName);
+
+        $text = implode("\n", array_filter([
+            sprintf('Hello %s,', $recipient->name),
+            '',
+            sprintf('An administrator (%s) reset your %s password.', $actor->name, $appName),
+            '',
+            'Sign-in details:',
+            sprintf('Email: %s', $recipient->email),
+            sprintf('New temporary password: %s', $plainPassword),
+            $loginUrl !== '' ? sprintf('Sign in: %s', $loginUrl) : null,
+            '',
+            'Change your password after signing in.',
+        ]));
+
+        $escapedName = e($recipient->name);
+        $escapedActor = e($actor->name);
+        $escapedEmail = e($recipient->email);
+        $escapedPassword = e($plainPassword);
+        $escapedApp = e($appName);
+        $loginBlock = $loginUrl !== ''
+            ? '<p><a href="'.e($loginUrl).'">Sign in to '.$escapedApp.'</a></p>'
+            : '';
+
+        $html = <<<HTML
+<p>Hello {$escapedName},</p>
+<p>An administrator ({$escapedActor}) reset your <strong>{$escapedApp}</strong> password.</p>
+<p><strong>Email:</strong> {$escapedEmail}<br>
+<strong>New temporary password:</strong> <code>{$escapedPassword}</code></p>
+{$loginBlock}
+<p>Please change your password after signing in.</p>
+HTML;
+
+        $this->send($recipient->email, $subject, $html, $text);
+    }
+
     public function sendPasswordResetEmail(User $user, string $token): void
     {
         if (! filter_var($user->email, FILTER_VALIDATE_EMAIL)) {

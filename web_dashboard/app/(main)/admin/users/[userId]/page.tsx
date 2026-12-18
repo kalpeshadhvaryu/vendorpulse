@@ -8,6 +8,11 @@ import { toast } from "sonner";
 
 import { AdminAccessGate } from "@/components/admin/admin-access-gate";
 import { AdminNav } from "@/components/admin/admin-nav";
+import {
+  AdminPasswordField,
+  UserCredentialsDialog,
+  type RevealedCredentials,
+} from "@/components/admin/admin-password-field";
 import { UserAccessFields } from "@/components/admin/user-access-fields";
 import {
   adminSelectClass,
@@ -96,6 +101,8 @@ export default function AdminUserDetailPage({ params }: PageProps) {
   };
 
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
+  const [revealedCredentials, setRevealedCredentials] = useState<RevealedCredentials | null>(null);
 
   const deactivateMutation = useMutation({
     mutationFn: () => deactivateOrganizationUser(userId),
@@ -163,12 +170,52 @@ export default function AdminUserDetailPage({ params }: PageProps) {
 
       await queryClient.invalidateQueries({ queryKey: queryKeys.organizationUser(userId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.organizationUsers() });
+      const savedPassword = password;
       setPassword("");
-      toast.success("User updated");
+      toast.success(savedPassword ? "User updated & password email sent" : "User updated");
+      if (savedPassword) {
+        setRevealedCredentials({
+          title: "Password updated",
+          description: "The new password was emailed to the user. You can also copy and share it manually.",
+          name: name.trim(),
+          email: email.trim(),
+          password: savedPassword,
+        });
+      }
     } catch (error) {
       toast.error(getApiErrorMessage(error));
     } finally {
       setIsSavingProfile(false);
+    }
+  };
+
+  const handleQuickResetPassword = async () => {
+    if (!user) return;
+    const nextPassword = password.trim() || generateTemporaryPassword();
+    if (nextPassword.length < 8) {
+      toast.error("Password must be at least 8 characters");
+      return;
+    }
+    setIsResettingPassword(true);
+    try {
+      await updateOrganizationUser({
+        userId,
+        password: nextPassword,
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.organizationUser(userId) });
+      setPassword("");
+      toast.success("Password reset & emailed to user");
+      setRevealedCredentials({
+        title: "Password reset",
+        description: "The new password was emailed to the user. You can also copy and share it manually.",
+        name: user.name,
+        email: user.email,
+        password: nextPassword,
+      });
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
+    } finally {
+      setIsResettingPassword(false);
     }
   };
 
@@ -286,31 +333,29 @@ export default function AdminUserDetailPage({ params }: PageProps) {
                     ))}
                   </select>
                 </div>
-                <div className="grid gap-2">
-                  <Label>New password (optional)</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      disabled={isDeactivated}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={isDeactivated}
-                      onClick={() => setPassword(generateTemporaryPassword())}
-                    >
-                      Generate
-                    </Button>
-                  </div>
+                <AdminPasswordField
+                  label="New password (optional)"
+                  value={password}
+                  onChange={setPassword}
+                  disabled={isDeactivated}
+                  placeholder="Enter or generate a new password"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    onClick={() => void handleSave()}
+                    disabled={isDeactivated || !profileDirty || isSavingProfile}
+                  >
+                    {isSavingProfile ? "Saving..." : "Save changes"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isDeactivated || isResettingPassword}
+                    onClick={() => void handleQuickResetPassword()}
+                  >
+                    {isResettingPassword ? "Resetting..." : "Reset & view password"}
+                  </Button>
                 </div>
-                <Button
-                  onClick={() => void handleSave()}
-                  disabled={isDeactivated || !profileDirty || isSavingProfile}
-                >
-                  {isSavingProfile ? "Saving..." : "Save changes"}
-                </Button>
               </CardContent>
             </Card>
           </TabsContent>
@@ -404,6 +449,10 @@ export default function AdminUserDetailPage({ params }: PageProps) {
           </TabsContent>
         </Tabs>
       </div>
+      <UserCredentialsDialog
+        credentials={revealedCredentials}
+        onClose={() => setRevealedCredentials(null)}
+      />
     </AdminAccessGate>
   );
 }
